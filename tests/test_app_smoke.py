@@ -40,13 +40,13 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
         app.run()
 
         assert not app.exception, "\n".join(str(error.value) for error in app.exception)
-        assert any(element.value == "Executive Overview" for element in app.title)
+        assert any(element.value == "Sales Overview" for element in app.title)
         assert any(
             "RevenueOS / Performance Center" in element.value
             for element in app.sidebar.markdown
         )
         assert any(element.label == "Select date range" for element in app.date_input)
-        assert any(element.label == "Employee / owner" for element in app.selectbox)
+        assert any(element.label == "Division" for element in app.selectbox)
         assert any("Import File" in element.label for element in app.sidebar.button)
     finally:
         if previous_secrets is None:
