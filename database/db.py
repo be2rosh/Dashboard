@@ -103,48 +103,6 @@ class PurchaseOrderDispatch(Base):
     store_address: Mapped[str] = mapped_column(Text, default="")
 
 
-
-
-
-    payment_status: Mapped[str] = mapped_column(String(80), default="")
-    due_status: Mapped[str] = mapped_column(String(80), default="")
-    due_days: Mapped[float | None] = mapped_column(Float, nullable=True)
-    payment_status_detail: Mapped[str] = mapped_column(String(80), default="")
-    source_sheet: Mapped[str] = mapped_column(String(120), default="Manual Upload")
-
-
-class PurchaseOrderDispatch(Base):
-    """Asset/logistics dispatch rows indexed by their original and logistics PO numbers."""
-    __tablename__ = "purchase_order_dispatch"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    month: Mapped[str] = mapped_column(String(40), default="")
-    asset_code: Mapped[str] = mapped_column(String(80), default="")
-    po_number: Mapped[str] = mapped_column(String(120), index=True)
-    po_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
-    po_value: Mapped[float] = mapped_column(Float, default=0)
-    vendor_code: Mapped[str] = mapped_column(String(80), default="")
-    vendor_name: Mapped[str] = mapped_column(String(240), default="")
-    invoice_no: Mapped[str] = mapped_column(String(120), default="")
-    invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
-    invoice_amount: Mapped[float] = mapped_column(Float, default=0)
-    asset_car_form_status: Mapped[str] = mapped_column(String(80), default="")
-    logistics_vendor_code: Mapped[str] = mapped_column(String(80), default="")
-    logistics_vendor: Mapped[str] = mapped_column(String(240), default="")
-    logistics_po_number: Mapped[str] = mapped_column(String(120), index=True, default="")
-    logistics_po_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
-    logistics_po_value: Mapped[float] = mapped_column(Float, default=0)
-    logistics_invoice_no: Mapped[str] = mapped_column(String(120), default="")
-    logistics_invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
-    logistics_invoice_amount: Mapped[float] = mapped_column(Float, default=0)
-    qty: Mapped[float] = mapped_column(Float, default=0)
-    logistics_car_form_status: Mapped[str] = mapped_column(String(80), default="")
-    asset_name: Mapped[str] = mapped_column(Text, default="")
-    store_name: Mapped[str] = mapped_column(String(240), default="")
-    state: Mapped[str] = mapped_column(String(120), default="")
-    store_address: Mapped[str] = mapped_column(Text, default="")
-
-
 class Lead(Base):
     __tablename__ = "leads"
 
