@@ -1,15 +1,14 @@
-import base64
-import hashlib
 import hmac
 
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-from datetime import date, timedelta
-from sqlalchemy import select, func
+from datetime import date
+from sqlalchemy import select
 from database.db import init_db, get_session, Sales, Lead, Campaign, Activity, Target
+from utils.auth import verify_password
 from utils.data import read_upload, normalize_columns, validate_frame, import_records
-from utils.metrics import safe_div, pct_change, money
+from utils.metrics import safe_div, money
 
 st.set_page_config(page_title="Sales & Marketing Intelligence", page_icon="📊", layout="wide")
 st.markdown("""
@@ -22,23 +21,16 @@ h1, h2, h3 {letter-spacing: -.025em;}
 </style>
 """, unsafe_allow_html=True)
 
-def verify_password(password, salt_b64, expected_hash_b64, iterations=600000):
-    """Verify a password using PBKDF2-HMAC-SHA256."""
-    try:
-        salt = base64.b64decode(str(salt_b64), validate=True)
-        expected = base64.b64decode(str(expected_hash_b64), validate=True)
-        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, int(iterations))
-        return hmac.compare_digest(actual, expected)
-    except (ValueError, TypeError):
-        return False
-
-
 def require_login():
-    """Require the single Admin account configured in Streamlit Secrets."""
-    auth = st.secrets.get("auth", {})
+    """Require the single Admin account configured in private Streamlit Secrets."""
+    try:
+        auth = st.secrets["auth"]
+    except Exception:
+        auth = None
+
     required_keys = ("username", "password_salt", "password_hash")
     if not auth or any(not auth.get(key) for key in required_keys):
-        st.error("Login is not configured. Add the [auth] values to your private Streamlit Secrets.")
+        st.error("Login is not configured. Add the [auth] values to private Streamlit Secrets.")
         st.code(
             '[auth]\nusername = "Admin"\npassword_salt = "<base64 salt>"\n'
             'password_hash = "<base64 PBKDF2 hash>"\niterations = 600000',
@@ -57,17 +49,20 @@ def require_login():
         submitted = st.form_submit_button("Sign in", type="primary", use_container_width=True)
 
     if submitted:
-        username_valid = hmac.compare_digest(username, str(auth["username"]))
+        try:
+            username_valid = hmac.compare_digest(username, str(auth["username"]))
+        except (TypeError, ValueError):
+            username_valid = False
         password_valid = verify_password(
             password,
-            auth["password_salt"],
-            auth["password_hash"],
+            str(auth["password_salt"]),
+            str(auth["password_hash"]),
             auth.get("iterations", 600000),
         )
         if username_valid and password_valid:
-            user = {"username": str(auth["username"]), "name": "Admin"}
+            signed_in_user = {"username": str(auth["username"]), "name": "Admin"}
             st.session_state["authenticated"] = True
-            st.session_state["user"] = user
+            st.session_state["user"] = signed_in_user
             st.rerun()
         st.error("Invalid username or password.")
 
@@ -75,7 +70,6 @@ def require_login():
 
 
 user = require_login()
-role = "Admin"
 init_db()
 pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing Analytics", "Campaign Analysis", "Customer & Revenue", "Targets", "Daily Execution", "Reports", "Data Management"]
 
@@ -121,7 +115,7 @@ with get_session() as session:
     targets_df = pd.DataFrame([{"owner":x.owner,"metric":x.metric,"target":x.target,"period_start":x.period_start,"period_end":x.period_end} for x in targets])
 
     st.title(page)
-    st.caption(f"{start_date:%d %b %Y} — {end_date:%d %b %Y}  | Open workspace")
+    st.caption(f"{start_date:%d %b %Y} — {end_date:%d %b %Y}  | Signed in as Admin")
 
     if page == "Executive Overview":
         revenue = sales_df.loc[sales_df.status.str.lower().isin(["won","closed won","closed-won"]), "revenue"].sum() if not sales_df.empty else 0
@@ -228,16 +222,33 @@ with get_session() as session:
 
     elif page == "Targets":
         st.subheader("Target achievement")
-        if targets_df.empty: st.info("No targets configured. Add targets in Data Management.")
+        if targets_df.empty:
+            st.info("No targets configured. Add targets in Data Management.")
         else:
-            actuals = {"revenue": sales_df[sales_df.status.str.lower().isin(["won","closed won","closed-won"])].revenue.sum() if not sales_df.empty else 0,
-                       "deals": int(sales_df.status.str.lower().isin(["won","closed won","closed-won"]).sum()) if not sales_df.empty else 0,
-                       "leads": len(leads_df)}
-            targets_df["actual"] = targets_df.metric.str.lower().map(actuals).fillna(0)
-            targets_df["achievement_pct"] = targets_df.apply(lambda x:safe_div(x.actual,x.target)*100,axis=1)
-            targets_df["gap"] = targets_df.target-targets_df.actual
-            st.dataframe(targets_df,use_container_width=True,hide_index=True)
-            st.plotly_chart(px.bar(targets_df,x="owner",y="achievement_pct",color="metric",barmode="group",title="Achievement by owner and metric"),use_container_width=True)
+            won_sales = sales_df[sales_df.status.str.lower().isin(["won", "closed won", "closed-won"])] if not sales_df.empty else sales_df
+
+            def target_actual(target_row):
+                owner = str(target_row["owner"]).strip()
+                metric = str(target_row["metric"]).strip().lower()
+                if metric == "revenue":
+                    data = won_sales[won_sales.owner.astype(str) == owner]
+                    return float(data.revenue.sum()) if not data.empty else 0.0
+                if metric == "deals":
+                    data = won_sales[won_sales.owner.astype(str) == owner]
+                    return int(len(data))
+                if metric == "leads":
+                    data = leads_df[leads_df.owner.astype(str) == owner]
+                    return int(len(data))
+                return 0.0
+
+            targets_df["actual"] = targets_df.apply(target_actual, axis=1)
+            targets_df["achievement_pct"] = targets_df.apply(lambda row: safe_div(row.actual, row.target) * 100, axis=1)
+            targets_df["gap"] = targets_df.target - targets_df.actual
+            st.dataframe(targets_df, use_container_width=True, hide_index=True)
+            st.plotly_chart(
+                px.bar(targets_df, x="owner", y="achievement_pct", color="metric", barmode="group", title="Achievement by owner and metric"),
+                use_container_width=True,
+            )
 
     elif page == "Daily Execution":
         st.subheader("Daily activity reporting")
@@ -289,7 +300,7 @@ with get_session() as session:
                 raw=read_upload(uploaded)
                 st.write("File preview")
                 st.dataframe(raw.head(10),use_container_width=True)
-                normalized=normalize_columns(raw)
+                normalized=normalize_columns(raw, dataset)
                 clean,errors=validate_frame(dataset,normalized)
                 if errors:
                     st.error("Validation issues:")
