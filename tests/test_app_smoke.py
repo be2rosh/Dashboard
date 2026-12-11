@@ -20,7 +20,7 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
     digest = hashlib.pbkdf2_hmac("sha256", b"ci-smoke-only-password", salt, iterations)
     secrets_file.write_text(
         "[auth]\n"
-        'username = "Admin"\n'
+        'username = "be2rosh"\n'
         f"password_salt = {json.dumps(base64.b64encode(salt).decode('ascii'))}\n"
         f"password_hash = {json.dumps(base64.b64encode(digest).decode('ascii'))}\n"
         f"iterations = {iterations}\n",
@@ -32,7 +32,7 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
         monkeypatch.setenv("DATABASE_URL", f"sqlite:///{(tmp_path / 'dashboard-smoke.db').as_posix()}")
         app = AppTest.from_file(str(project_root / "app.py"), default_timeout=30)
         app.session_state["authenticated"] = True
-        app.session_state["user"] = {"username": "Admin", "name": "Admin"}
+        app.session_state["user"] = {"username": "be2rosh", "name": "Admin"}
         app.run()
 
         assert not app.exception, "\n".join(str(error.value) for error in app.exception)
