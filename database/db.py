@@ -3,7 +3,7 @@ import os
 from contextlib import contextmanager
 from datetime import date as date_type
 
-from sqlalchemy import Date, Float, Integer, String, Text, create_engine
+from sqlalchemy import Date, Float, Integer, String, Text, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -24,6 +24,15 @@ class Sales(Base):
     customer: Mapped[str] = mapped_column(String(200), default="")
     status: Mapped[str] = mapped_column(String(60), index=True)
     revenue: Mapped[float] = mapped_column(Float, default=0)
+    division: Mapped[str] = mapped_column(String(120), default="")
+    zone: Mapped[str] = mapped_column(String(120), default="")
+    state: Mapped[str] = mapped_column(String(120), default="")
+    city: Mapped[str] = mapped_column(String(120), default="")
+    employee_designation: Mapped[str] = mapped_column(String(120), default="")
+    employee_name: Mapped[str] = mapped_column(String(160), default="")
+    employee_code: Mapped[str] = mapped_column(String(80), default="")
+    client_type: Mapped[str] = mapped_column(String(120), default="")
+    sub_type: Mapped[str] = mapped_column(String(120), default="")
 
 
 class Lead(Base):
@@ -108,9 +117,35 @@ engine = _engine()
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
+def ensure_sales_crm_columns(bind):
+    """Add optional CRM dimensions to an existing sales table without dropping data."""
+    crm_columns = (
+        "division", "zone", "state", "city", "employee_designation",
+        "employee_name", "employee_code", "client_type", "sub_type",
+    )
+    inspector = inspect(bind)
+    if "sales" not in inspector.get_table_names():
+        return
+
+    existing = {column["name"] for column in inspector.get_columns("sales")}
+    missing = [column for column in crm_columns if column not in existing]
+    if not missing:
+        return
+
+    with bind.begin() as connection:
+        for column in missing:
+            connection.execute(
+                text(
+                    f'ALTER TABLE sales ADD COLUMN "{column}" '
+                    "VARCHAR(160) NOT NULL DEFAULT ''"
+                )
+            )
+
+
 def init_db():
-    """Create missing tables. Existing schema changes require migrations."""
+    """Create missing tables and add backward-compatible CRM dimension columns."""
     Base.metadata.create_all(engine)
+    ensure_sales_crm_columns(engine)
 
 
 @contextmanager
