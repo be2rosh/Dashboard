@@ -136,6 +136,7 @@ FILTERS_BY_PAGE = {
         ("status", "Opportunity Status", (("sales", "status"),)),
         ("product", "Product", (("sales", "product"),)),
         ("customer", "Customer", (("sales", "customer"),)),
+        ("sales_channel", "Sales Channel", (("sales", "channel"),)),
     ],
     "Opportunity Pipeline": [
         ("division", "Division", (("sales", "division"),)),
@@ -150,6 +151,7 @@ FILTERS_BY_PAGE = {
         ("status", "Opportunity Status", (("sales", "status"),)),
         ("product", "Product", (("sales", "product"),)),
         ("customer", "Customer", (("sales", "customer"),)),
+        ("sales_channel", "Sales Channel", (("sales", "channel"),)),
     ],
     "Customer Accounts": [
         ("division", "Division", (("sales", "division"),)),
@@ -178,10 +180,26 @@ FILTERS_BY_PAGE = {
         ("product", "Product", (("sales", "product"),)),
     ],
     "Sales Activities": [
-        ("employee_name", "Employee Name", (("activities", "owner"),)),
+        ("division", "Division", (("activities", "division"),)),
+        ("zone", "Zone", (("activities", "zone"),)),
+        ("state", "State", (("activities", "state"),)),
+        ("city", "City", (("activities", "city"),)),
+        ("employee_designation", "Employee Designation", (("activities", "employee_designation"),)),
+        ("employee_name", "Employee Name", (("activities", "employee_name"),)),
+        ("employee_code", "Employee Code", (("activities", "employee_code"),)),
+        ("client_type", "Client Type", (("activities", "client_type"),)),
+        ("sub_type", "Sub Type", (("activities", "sub_type"),)),
     ],
     "Sales Targets": [
-        ("employee_name", "Employee Name", (("targets", "owner"),)),
+        ("division", "Division", (("targets", "division"),)),
+        ("zone", "Zone", (("targets", "zone"),)),
+        ("state", "State", (("targets", "state"),)),
+        ("city", "City", (("targets", "city"),)),
+        ("employee_designation", "Employee Designation", (("targets", "employee_designation"),)),
+        ("employee_name", "Employee Name", (("targets", "employee_name"),)),
+        ("employee_code", "Employee Code", (("targets", "employee_code"),)),
+        ("client_type", "Client Type", (("targets", "client_type"),)),
+        ("sub_type", "Sub Type", (("targets", "sub_type"),)),
         ("target_metric", "Target Metric", (("targets", "metric"),)),
     ],
 }
@@ -366,7 +384,51 @@ def sales_frames_from_records(sales, activities, targets):
     if not sales_df.empty:
         sales_df = add_opportunity_outcome(sales_df)
 
-    return sales_df, pd.DataFrame(activity_rows), pd.DataFrame(target_rows)
+    activities_df = enrich_employee_dimensions(
+        pd.DataFrame(activity_rows), "owner", sales_df
+    )
+    targets_df = enrich_employee_dimensions(
+        pd.DataFrame(target_rows), "owner", sales_df
+    )
+    return sales_df, activities_df, targets_df
+
+
+def enrich_employee_dimensions(frame, employee_column, sales_df):
+    """Attach CRM employee dimensions to activity/target rows by employee identity."""
+    result = frame.copy()
+    dimensions = [
+        "division", "zone", "state", "city", "employee_designation",
+        "employee_name", "employee_code", "client_type", "sub_type",
+        "region",
+    ]
+    if result.empty:
+        for column in dimensions:
+            if column not in result.columns:
+                result[column] = pd.Series(dtype="object")
+        return result
+    if sales_df.empty or employee_column not in result.columns:
+        for column in dimensions:
+            if column not in result.columns:
+                result[column] = ""
+        return result
+
+    lookup = {}
+    for row in sales_df.to_dict(orient="records"):
+        details = {column: row.get(column, "") for column in dimensions}
+        keys = {
+            str(row.get("owner") or "").strip(),
+            str(row.get("employee_name") or "").strip(),
+            str(row.get("employee_code") or "").strip(),
+        }
+        for key in keys - {""}:
+            lookup.setdefault(key, details)
+
+    for column in dimensions:
+        if column not in result.columns:
+            result[column] = result[employee_column].astype(str).str.strip().map(
+                lambda key: lookup.get(key, {}).get(column, "")
+            )
+    return result
 
 
 def target_actual(target_row, sales_df, activities_df):
