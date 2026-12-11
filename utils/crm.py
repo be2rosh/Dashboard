@@ -1,6 +1,8 @@
 """Sales CRM classification helpers."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 WON_STATUSES = {"won", "closed won", "closed-won", "closed_won"}
@@ -25,3 +27,17 @@ def add_opportunity_outcome(sales: pd.DataFrame) -> pd.DataFrame:
     else:
         result["opportunity_outcome"] = result["status"].map(classify_opportunity_status)
     return result
+
+
+def normalize_target_metric(metric: object) -> str:
+    """Normalize user-facing target labels to stable CRM metric keys."""
+    normalized = re.sub(r"[^a-z0-9]+", "_", str(metric or "").strip().casefold()).strip("_")
+    aliases = {
+        "follow_up": "followups",
+        "follow_ups": "followups",
+        "task_completed": "tasks_completed",
+        "completed_tasks": "tasks_completed",
+        "task_pending": "tasks_pending",
+        "pending_tasks": "tasks_pending",
+    }
+    return aliases.get(normalized, normalized)
