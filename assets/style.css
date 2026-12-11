@@ -407,3 +407,50 @@ hr {
   .page-context { align-items: flex-start; flex-direction: column; }
   [data-testid="stMetric"] { padding: 15px; }
 }
+
+
+/* Compact, report-style filter toolbar */
+.report-filter-heading {
+  color: #6170b7;
+  font-size: 0.68rem;
+  font-weight: 850;
+  letter-spacing: 0.16em;
+  margin: 0 0 0.35rem;
+  text-transform: uppercase;
+}
+div[data-testid="stVerticalBlockBorderWrapper"] {
+  border-color: #e2e8f2;
+  border-radius: 17px;
+}
+[data-testid="stForm"] {
+  padding: 13px 2px 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-testid="stForm"] label p {
+  color: #4f5c75;
+  font-size: 0.77rem;
+  font-weight: 680;
+}
+[data-testid="stForm"] [data-baseweb="select"] > div,
+[data-testid="stForm"] [data-testid="stDateInput"] input {
+  min-height: 2.55rem;
+  background: #f7f8fb !important;
+  border: 1px solid #e0e5ee !important;
+  border-radius: 9px !important;
+}
+[data-testid="stForm"] [data-baseweb="select"] > div:hover,
+[data-testid="stForm"] [data-testid="stDateInput"] input:hover {
+  border-color: #aeb9e8 !important;
+}
+[data-testid="stForm"] .stFormSubmitButton button {
+  min-height: 2.55rem;
+  margin-top: 1.15rem;
+}
+@media (max-width: 900px) {
+  [data-testid="stForm"] {
+    padding-top: 8px;
+  }
+}
