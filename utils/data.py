@@ -83,12 +83,13 @@ def normalize_columns(df, dataset):
         rename["id"] = id_target
 
     for canonical, aliases in ALIASES.items():
+        matches = [alias for alias in aliases if alias in out.columns and alias not in rename]
         if canonical in out.columns:
-            continue
-        for alias in aliases:
-            if alias in out.columns and alias not in rename:
+            for alias in matches:
                 rename[alias] = canonical
-                break
+        elif matches:
+            for alias in matches:
+                rename[alias] = canonical
 
     out = out.rename(columns=rename)
     duplicates = out.columns[out.columns.duplicated()].unique().tolist()
