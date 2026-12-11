@@ -10,16 +10,23 @@ from utils.auth import verify_password
 from utils.data import read_upload, normalize_columns, validate_frame, import_records
 from utils.metrics import safe_div, money
 
-st.set_page_config(page_title="Sales & Marketing Intelligence", page_icon="📊", layout="wide")
-st.markdown("""
-<style>
-.block-container {padding-top: 1.25rem; padding-bottom: 2rem; max-width: 1600px;}
-[data-testid="stMetric"] {background: var(--secondary-background-color); padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(128,128,128,.15);}
-[data-testid="stSidebar"] {border-right: 1px solid rgba(128,128,128,.18);}
-h1, h2, h3 {letter-spacing: -.025em;}
-.small-note {color: #7b8492; font-size: .85rem;}
-</style>
-""", unsafe_allow_html=True)
+from pathlib import Path
+
+st.set_page_config(page_title="RevenueOS | Sales & Marketing Intelligence", page_icon="📊", layout="wide")
+
+
+def load_custom_styles():
+    """Load the shared RevenueOS CSS theme from the assets directory."""
+    css_file = Path(__file__).resolve().parent / "assets" / "style.css"
+    css = css_file.read_text(encoding="utf-8")
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+
+
+load_custom_styles()
+px.defaults.template = "plotly_white"
+px.defaults.color_discrete_sequence = [
+    "#5367E8", "#16A88A", "#F0A34A", "#8995B5", "#AB72D5", "#35A9C8"
+]
 
 def require_login():
     """Require the single Admin account configured in private Streamlit Secrets."""
@@ -41,8 +48,18 @@ def require_login():
     if st.session_state.get("authenticated"):
         return st.session_state.get("user", {"username": str(auth["username"]), "name": "Admin"})
 
-    st.title("📊 RevenueOS")
-    st.subheader("Sign in to your workspace")
+    st.markdown(
+        """
+        <div class="login-intro">
+            <div class="login-mark">R</div>
+            <div class="login-kicker">Revenue intelligence workspace</div>
+            <div class="login-subtitle">Sign in to review performance, pipeline and marketing results.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div class="login-panel">', unsafe_allow_html=True)
+    st.subheader("Welcome back")
     with st.form("login_form"):
         username = st.text_input("Username")
         password = st.text_input("Password", type="password")
@@ -76,9 +93,26 @@ pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing 
 def open_import_page():
     st.session_state["workspace_page"] = "Data Management"
 
-st.sidebar.title("📊 RevenueOS")
-st.sidebar.caption("Sales & Marketing Intelligence")
-st.sidebar.markdown("**Admin** · Signed in")
+st.sidebar.markdown(
+    """
+    <div class="revenueos-brand">
+        <div class="revenueos-mark">R</div>
+        <div>
+            <div class="revenueos-name">RevenueOS</div>
+            <div class="revenueos-tagline">SALES INTELLIGENCE</div>
+        </div>
+    </div>
+    <div class="sidebar-account">
+        <div class="sidebar-avatar">A</div>
+        <div>
+            <div class="sidebar-account-name">Administrator <span class="sidebar-online"></span></div>
+            <div class="sidebar-account-role">Workspace access enabled</div>
+        </div>
+    </div>
+    <div class="sidebar-section-label">WORKSPACE NAVIGATION</div>
+    """,
+    unsafe_allow_html=True,
+)
 page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed", key="workspace_page")
 st.sidebar.divider()
 st.sidebar.caption("Shared analytics workspace")
@@ -114,8 +148,17 @@ with get_session() as session:
     activities_df = pd.DataFrame([{"report_date":x.report_date,"owner":x.owner,"calls":x.calls,"meetings":x.meetings,"followups":x.followups,"proposals":x.proposals,"tasks_completed":x.tasks_completed,"tasks_pending":x.tasks_pending,"notes":x.notes} for x in activities])
     targets_df = pd.DataFrame([{"owner":x.owner,"metric":x.metric,"target":x.target,"period_start":x.period_start,"period_end":x.period_end} for x in targets])
 
+    st.markdown(
+        f"""
+        <div class="page-context">
+            <span class="page-context-label">REVENUEOS / PERFORMANCE CENTER</span>
+            <span class="page-context-period">{start_date:%d %b %Y} — {end_date:%d %b %Y}</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     st.title(page)
-    st.caption(f"{start_date:%d %b %Y} — {end_date:%d %b %Y}  | Signed in as Admin")
+    st.caption("Sales, marketing and operational performance · Signed in as Admin")
 
     if page == "Executive Overview":
         revenue = sales_df.loc[sales_df.status.str.lower().isin(["won","closed won","closed-won"]), "revenue"].sum() if not sales_df.empty else 0
