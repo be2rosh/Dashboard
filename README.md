@@ -77,7 +77,7 @@ pytest -q
 ruff check app.py database utils scripts tests --select E4,E7,E9,F
 ```
 
-The tests cover authentication hashing, metric edge cases, CSV header normalization, data validation, and transaction rollback on import conflicts.
+The tests cover dashboard startup/rendering, authentication hashing, metric edge cases, CSV header normalization, data validation, and transaction rollback on import conflicts.
 
 ## Features
 
