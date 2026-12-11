@@ -875,6 +875,10 @@ with get_session() as session:
                 )
                 matched_po = po_view.loc[po_match | related_po_match].copy()
 
+                # Narrow the register and downloads to this exact PO lookup result.
+                po_view = matched_po.copy()
+                dispatch_view = matched_dispatch.copy()
+
                 st.markdown(f"**PO lookup: {lookup_number}**")
                 if matched_po.empty and matched_dispatch.empty:
                     st.warning(
