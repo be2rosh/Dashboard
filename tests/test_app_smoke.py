@@ -1,0 +1,45 @@
+"""End-to-end Streamlit smoke test using temporary CI-only credentials."""
+import base64
+import hashlib
+import json
+import secrets
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
+
+
+def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
+    project_root = Path(__file__).resolve().parents[1]
+    secrets_dir = project_root / ".streamlit"
+    secrets_file = secrets_dir / "secrets.toml"
+    secrets_dir.mkdir(exist_ok=True)
+    previous_secrets = secrets_file.read_text(encoding="utf-8") if secrets_file.exists() else None
+
+    salt = secrets.token_bytes(16)
+    iterations = 100_000
+    digest = hashlib.pbkdf2_hmac("sha256", b"ci-smoke-only-password", salt, iterations)
+    secrets_file.write_text(
+        "[auth]\n"
+        'username = "Admin"\n'
+        f"password_salt = {json.dumps(base64.b64encode(salt).decode('ascii'))}\n"
+        f"password_hash = {json.dumps(base64.b64encode(digest).decode('ascii'))}\n"
+        f"iterations = {iterations}\n",
+        encoding="utf-8",
+    )
+
+    try:
+        monkeypatch.chdir(project_root)
+        monkeypatch.setenv("DATABASE_URL", f"sqlite:///{(tmp_path / 'dashboard-smoke.db').as_posix()}")
+        app = AppTest.from_file(str(project_root / "app.py"), default_timeout=30)
+        app.session_state["authenticated"] = True
+        app.session_state["user"] = {"username": "Admin", "name": "Admin"}
+        app.run()
+
+        assert not app.exception, "\n".join(str(error.value) for error in app.exception)
+        assert any(element.value == "Executive Overview" for element in app.title)
+        assert any(element.value == "Import File" for element in app.button)
+    finally:
+        if previous_secrets is None:
+            secrets_file.unlink(missing_ok=True)
+        else:
+            secrets_file.write_text(previous_secrets, encoding="utf-8")
