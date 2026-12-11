@@ -4,7 +4,7 @@ RevenueOS is a Streamlit dashboard for sales, marketing, lead, target, customer 
 
 ## Access model
 
-The application has a single **Admin** login. Credentials are stored in private Streamlit Secrets and are never committed to this repository. After login, the Admin can access all dashboard sections and import functions. Passwords are verified with PBKDF2-HMAC-SHA256.
+The application has one Admin account; its default username is `be2rosh`. Credentials are stored in private Streamlit Secrets and are never committed to this repository. After login, the Admin can access all dashboard sections and import functions. Passwords are verified with PBKDF2-HMAC-SHA256.
 
 Generate a salt and password hash locally. The generator prompts for the password without displaying it:
 
