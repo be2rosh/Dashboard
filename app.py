@@ -1,3 +1,7 @@
+import base64
+import hashlib
+import hmac
+
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -18,9 +22,61 @@ h1, h2, h3 {letter-spacing: -.025em;}
 </style>
 """, unsafe_allow_html=True)
 
+def verify_password(password, salt_b64, expected_hash_b64, iterations=600000):
+    """Verify a password using PBKDF2-HMAC-SHA256."""
+    try:
+        salt = base64.b64decode(str(salt_b64), validate=True)
+        expected = base64.b64decode(str(expected_hash_b64), validate=True)
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, int(iterations))
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def require_login():
+    """Require the single Admin account configured in Streamlit Secrets."""
+    auth = st.secrets.get("auth", {})
+    required_keys = ("username", "password_salt", "password_hash")
+    if not auth or any(not auth.get(key) for key in required_keys):
+        st.error("Login is not configured. Add the [auth] values to your private Streamlit Secrets.")
+        st.code(
+            '[auth]\nusername = "Admin"\npassword_salt = "<base64 salt>"\n'
+            'password_hash = "<base64 PBKDF2 hash>"\niterations = 600000',
+            language="toml",
+        )
+        st.stop()
+
+    if st.session_state.get("authenticated"):
+        return st.session_state.get("user", {"username": str(auth["username"]), "name": "Admin"})
+
+    st.title("📊 RevenueOS")
+    st.subheader("Sign in to your workspace")
+    with st.form("login_form"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+
+    if submitted:
+        username_valid = hmac.compare_digest(username, str(auth["username"]))
+        password_valid = verify_password(
+            password,
+            auth["password_salt"],
+            auth["password_hash"],
+            auth.get("iterations", 600000),
+        )
+        if username_valid and password_valid:
+            user = {"username": str(auth["username"]), "name": "Admin"}
+            st.session_state["authenticated"] = True
+            st.session_state["user"] = user
+            st.rerun()
+        st.error("Invalid username or password.")
+
+    st.stop()
+
+
+user = require_login()
+role = "Admin"
 init_db()
-user = {"username": "guest", "name": "Open workspace"}
-role = "Open"
 pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing Analytics", "Campaign Analysis", "Customer & Revenue", "Targets", "Daily Execution", "Reports", "Data Management"]
 
 def open_import_page():
@@ -28,7 +84,7 @@ def open_import_page():
 
 st.sidebar.title("📊 RevenueOS")
 st.sidebar.caption("Sales & Marketing Intelligence")
-st.sidebar.markdown("**Open workspace** · No sign-in required")
+st.sidebar.markdown("**Admin** · Signed in")
 page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed", key="workspace_page")
 st.sidebar.divider()
 st.sidebar.caption("Shared analytics workspace")
@@ -254,5 +310,8 @@ with get_session() as session:
             st.download_button(f"Download {name} template",sample.to_csv(index=False).encode(),file_name=f"{name.lower()}_template.csv",mime="text/csv")
 
 st.sidebar.divider()
+if st.sidebar.button("Sign out", use_container_width=True):
+    st.session_state.clear()
+    st.rerun()
 st.sidebar.button("📥 Import File", use_container_width=True, on_click=open_import_page)
 st.sidebar.caption("RevenueOS · Internal business reporting")
