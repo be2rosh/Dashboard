@@ -107,6 +107,15 @@ def normalize_columns(df, dataset):
                 rename[alias] = canonical
 
     out = out.rename(columns=rename)
+
+    # CRM exports commonly identify the salesperson by Employee Name rather than Owner.
+    # Keep the database's required owner field populated without discarding either column.
+    if dataset == "Sales":
+        if "owner" not in out.columns and "employee_name" in out.columns:
+            out["owner"] = out["employee_name"]
+        if "employee_name" not in out.columns and "owner" in out.columns:
+            out["employee_name"] = out["owner"]
+
     duplicates = out.columns[out.columns.duplicated()].unique().tolist()
     if duplicates:
         raise ValueError(f"Multiple uploaded columns map to the same field: {', '.join(duplicates)}.")
