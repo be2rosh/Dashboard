@@ -158,7 +158,7 @@ NUMERIC_COLUMNS = (
     "qty", "total_amount_wo_gst", "gst_amount", "gst_rate",
     "total_amount_with_gst", "invoice_amount", "due_days",
 )
-REQUIRED = ("po_number", "po_date", "vendor_name")
+REQUIRED = ("po_number", "vendor_name")
 ERROR_TOKENS = {"#REF!", "#N/A", "#NAME?", "#VALUE!", "#DIV/0!", "#NUM!", "#NULL!"}
 
 
@@ -375,20 +375,30 @@ def normalize_purchase_order_columns(frame: pd.DataFrame, source_sheet="Manual U
     if "po_number" in normalized.columns:
         normalized["po_number"] = normalized["po_number"].map(_clean_po_number)
 
-    # CPM contains repeated invoice rows with the PO Number present but the PO Date blank.
-    # Carry forward a PO Date only for the same PO Number.
-    if "po_date" in normalized.columns and "po_number" in normalized.columns:
-        last_date = {}
-        parsed_dates = []
-        for po_number, raw_date in zip(normalized["po_number"], normalized["po_date"]):
-            key = _clean_po_number(po_number)
-            parsed = _parse_date(raw_date)
-            if parsed is not None and key:
-                last_date[key] = parsed
-            elif parsed is None and key:
-                parsed = last_date.get(key)
-            parsed_dates.append(parsed)
-        normalized["po_date"] = parsed_dates
+    # CPM has paired invoice rows where the second row repeats the PO Number
+    # but leaves the PO-level details blank. Carry forward only within that same PO.
+    carry_forward_columns = (
+        "month", "po_type", "channel", "region_national", "rtmm", "brand",
+        "elements", "activity_name", "vendor_name", "qty", "total_amount_wo_gst",
+        "gst_amount", "gst_rate", "total_amount_with_gst", "po_date", "po_validity",
+        "po_status", "print_for_payment", "remarks", "due_date", "due_status",
+        "due_days", "payment_status", "payment_status_detail",
+    )
+    if "po_number" in normalized.columns:
+        last_values = {}
+        for row_index, row in normalized.iterrows():
+            key = _clean_po_number(row.get("po_number"))
+            if not key:
+                continue
+            for column in carry_forward_columns:
+                if column not in normalized.columns:
+                    continue
+                value = normalized.at[row_index, column]
+                blank = value is None or pd.isna(value) or str(value).strip() == ""
+                if blank and (key, column) in last_values:
+                    normalized.at[row_index, column] = last_values[(key, column)]
+                elif not blank:
+                    last_values[(key, column)] = value
 
     if "source_sheet" not in normalized.columns:
         normalized["source_sheet"] = source_sheet
@@ -415,9 +425,15 @@ def validate_purchase_order_frame(frame: pd.DataFrame) -> tuple[pd.DataFrame, li
     for column in ("po_date", "invoice_date", "due_date"):
         if column not in out.columns:
             out[column] = None
-        parsed = out[column].map(_parse_date)
-        if column == "po_date" and parsed.isna().any():
-            errors.append("PO Date contains missing or invalid values.")
+        raw_values = out[column].copy()
+        parsed = raw_values.map(_parse_date)
+        invalid = [
+            not (value is None or pd.isna(value) or str(value).strip() == "")
+            and parsed_value is None
+            for value, parsed_value in zip(raw_values, parsed)
+        ]
+        if any(invalid):
+            errors.append(f"{PO_LABELS[column]} contains invalid dates.")
         out[column] = parsed
 
     if out["po_number"].astype(str).str.strip().eq("").any():
