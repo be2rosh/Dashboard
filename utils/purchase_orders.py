@@ -185,6 +185,8 @@ def _clean_po_number(value) -> str:
     if isinstance(value, int):
         return str(value)
     result = str(value).strip()
+    if result.upper() in {"NA", "N/A", "NONE", "NULL"}:
+        return ""
     if result.endswith(".0") and result[:-2].isdigit():
         result = result[:-2]
     return result
