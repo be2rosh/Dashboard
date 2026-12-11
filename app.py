@@ -197,7 +197,7 @@ with get_session() as session:
         st.subheader("Marketing performance")
         if campaigns_df.empty: st.info("No campaign data available. Upload campaign data from Data Management.")
         else:
-            spend=campaigns_df.spend.sum(); clicks=campaigns_df.clicks.sum(); impr=campaigns_df.impressions.sum(); m_leads=campaigns_df.leads.sum(); conv=campaigns_df.conversions.sum(); attributed=campaigns_df.attributed_revenue.sum()
+            spend=campaigns_df.spend.sum(); clicks=campaigns_df.clicks.sum(); impr=campaigns_df.impressions.sum(); m_leads=campaigns_df.leads.sum(); attributed=campaigns_df.attributed_revenue.sum()
             a,b,c,d,e=st.columns(5)
             a.metric("Spend",money(spend)); b.metric("Impressions",f"{impr:,.0f}"); c.metric("CTR",f"{safe_div(clicks,impr):.2%}"); d.metric("CPL",money(safe_div(spend,m_leads)) if m_leads else "—"); e.metric("Attributed revenue",money(attributed))
             campaigns_df["ROMI %"] = campaigns_df.apply(lambda x: safe_div(x.attributed_revenue-x.spend,x.spend)*100,axis=1)
