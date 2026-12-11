@@ -74,6 +74,39 @@ def test_import_inserts_leads_using_lead_id(db_session):
     assert saved is not None
 
 
+def test_sales_import_persists_sales_crm_dimensions(db_session):
+    frame = pd.DataFrame([{
+        "date": date(2026, 12, 1),
+        "deal_id": "CRM-100",
+        "owner": "rep01",
+        "employee_name": "Asha Sharma",
+        "employee_code": "EMP-01",
+        "employee_designation": "Senior Sales Manager",
+        "division": "North",
+        "zone": "Zone A",
+        "state": "Delhi",
+        "city": "New Delhi",
+        "region": "NCR",
+        "client_type": "Corporate",
+        "sub_type": "Enterprise",
+        "customer": "Acme Ltd",
+        "product": "Service Plan",
+        "channel": "Direct",
+        "status": "Negotiation",
+        "revenue": 250000,
+    }])
+    assert import_records(db_session, "Sales", frame) == 1
+    saved = db_session.scalar(select(Sales).where(Sales.deal_id == "CRM-100"))
+    assert saved.employee_name == "Asha Sharma"
+    assert saved.employee_code == "EMP-01"
+    assert saved.division == "North"
+    assert saved.zone == "Zone A"
+    assert saved.state == "Delhi"
+    assert saved.city == "New Delhi"
+    assert saved.client_type == "Corporate"
+    assert saved.sub_type == "Enterprise"
+
+
 def test_import_conflict_rolls_back_entire_batch(db_session):
     db_session.add(Sales(deal_id="EXISTING", date=date(2026, 12, 1), owner="rep", status="Won", revenue=100))
     db_session.commit()
