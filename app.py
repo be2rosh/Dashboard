@@ -455,16 +455,19 @@ def target_actual(target_row, sales_df, activities_df):
     else:
         rep_activities = activities_df
 
-    if metric == "revenue":
+    if metric in {"revenue", "deals"}:
+        if rep_sales.empty or "opportunity_outcome" not in rep_sales.columns:
+            return 0.0
         won = rep_sales[rep_sales.opportunity_outcome == "Won"]
-        return float(won.revenue.sum()) if not won.empty else 0.0
-    if metric == "deals":
-        won = rep_sales[rep_sales.opportunity_outcome == "Won"]
+        if metric == "revenue":
+            return float(won.revenue.sum()) if not won.empty else 0.0
         return float(len(won))
     if metric == "opportunities":
         return float(len(rep_sales))
     if metric in {"calls", "meetings", "followups", "proposals", "tasks_completed", "tasks_pending"}:
-        return float(rep_activities[metric].sum()) if not rep_activities.empty else 0.0
+        if rep_activities.empty or metric not in rep_activities.columns:
+            return 0.0
+        return float(rep_activities[metric].sum())
     return 0.0
 
 
