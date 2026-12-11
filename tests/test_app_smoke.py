@@ -55,8 +55,12 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
         app.session_state["workspace_page"] = "Purchase Orders"
         app.run()
         assert not app.exception, "\\n".join(str(error.value) for error in app.exception)
-        assert any(element.label == "Upload Purchase Order File (CSV or XLSX)" for element in app.file_uploader)
+        assert any(element.label == "Upload Purchase Order / Cost Sheet Workbook (CSV or XLSX)" for element in app.file_uploader)
         assert any(element.label == "Download CSV Template" for element in app.download_button)
+        assert any(
+            element.label == "Enter PO Number or Logistics Vendor PO Number"
+            for element in app.text_input
+        )
     finally:
         if previous_secrets is None:
             secrets_file.unlink(missing_ok=True)
