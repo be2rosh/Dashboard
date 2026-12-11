@@ -292,6 +292,14 @@ def create_purchase_orders(session, frame: pd.DataFrame) -> int:
     return len(records)
 
 
+
+def purchase_orders_to_frame(records) -> pd.DataFrame:
+    """Convert database purchase order records to the standard internal columns."""
+    rows = []
+    for record in records:
+        rows.append({column: getattr(record, column) for column in PO_COLUMNS})
+    return pd.DataFrame(rows, columns=PO_COLUMNS)
+
 def purchase_order_template() -> pd.DataFrame:
     """Return an empty import template with the user's requested headings."""
     return pd.DataFrame(columns=[PO_LABELS[column] for column in PO_COLUMNS])
