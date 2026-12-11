@@ -9,7 +9,6 @@ from sqlalchemy.orm import sessionmaker
 
 from database.db import Base, PurchaseOrder, PurchaseOrderDispatch
 from utils.purchase_orders import (
-    DISPATCH_LABELS,
     PO_LABELS,
     create_purchase_order_dispatch_records,
     create_purchase_orders,
