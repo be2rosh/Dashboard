@@ -1,75 +1,148 @@
 # RevenueOS — Sales & Marketing Intelligence Dashboard
 
-A Streamlit application for sales, marketing, lead, target and daily execution reporting.
+RevenueOS is a Streamlit dashboard for sales, marketing, lead, target, customer revenue and daily execution reporting. It supports CSV/XLSX imports and SQLite for local development or PostgreSQL for shared deployment.
 
 ## Access model
 
-The dashboard requires a single **Admin** login. Credentials are read from Streamlit Secrets and are not stored in this repository. After signing in, the Admin account can access every dashboard section, including Data Management. The password is verified using PBKDF2-HMAC-SHA256.
+The application has a single **Admin** login. Credentials are stored in private Streamlit Secrets and are never committed to this repository. After login, the Admin can access all dashboard sections and import functions. Passwords are verified with PBKDF2-HMAC-SHA256.
 
-Configure these values in your private Streamlit Secrets:
-
-```toml
-[auth]
-username = "Admin"
-password_salt = "<base64 salt>"
-password_hash = "<base64 PBKDF2 hash>"
-iterations = 600000
-```
-
-Never commit real credentials, salts, password hashes, or `.streamlit/secrets.toml` to GitHub.
-
-## Features
-
-- Executive KPI overview, sales analytics, lead funnel, campaign analytics, customer revenue, targets, daily activity and CSV exports.
-- CSV/XLSX import with validation and preview.
-- Date range filtering.
-- PostgreSQL support for shared hosted deployments; SQLite is for local development only.
-
-## Run locally
+Generate a salt and password hash locally. The generator prompts for the password without displaying it:
 
 ```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
+python scripts/generate_auth_config.py
+```
+
+Copy its `[auth]` output into `.streamlit/secrets.toml` for local use, or into the Streamlit hosting provider's private Secrets settings. Do not commit real secrets.
+
+## Environment
+
+- Python **3.11** (selected in `runtime.txt`).
+- Dependency constraints are in `requirements.txt`.
+- The Streamlit configuration is in `.streamlit/config.toml`.
+- `.gitignore` excludes local secrets, virtual environments, and SQLite database files.
+
+### Windows (PowerShell)
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
+Copy-Item .streamlit/secrets.toml.example .streamlit/secrets.toml
+python scripts/generate_auth_config.py
+```
+
+Paste the generated `[auth]` block into `.streamlit/secrets.toml`. For local SQLite, no database section is required.
+
+### macOS / Linux
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+python scripts/generate_auth_config.py
+```
+
+Paste the generated `[auth]` block into `.streamlit/secrets.toml`.
+
+## Database configuration
+
+SQLite is used automatically for local development when no database URL is configured. For a shared deployment, use a managed PostgreSQL database and set either:
+
+- Environment variable `DATABASE_URL`, or
+- Private Streamlit Secrets:
+
+```toml
+[database]
+url = "postgresql://USER:PASSWORD@HOST:5432/DBNAME?sslmode=require"
+```
+
+Do not commit database URLs or passwords. The application converts standard PostgreSQL URLs to the psycopg 3 driver.
+
+## Run the app
+
+```bash
 streamlit run app.py
 ```
 
-Configure both the `[auth]` credentials and database URL in Streamlit Secrets before starting the app. A database URL can also be supplied through `DATABASE_URL`.
+## Run quality checks
 
-## Deploy
+Install test and lint dependencies:
 
-1. Configure a persistent PostgreSQL database for hosted deployments.
-2. Deploy `app.py` through your Streamlit hosting provider.
-3. Add the `[auth]` section and database URL in the app's private Streamlit Secrets settings.
-4. Keep those secrets out of GitHub.
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+ruff check app.py database utils scripts tests --select E4,E7,E9,F
+```
 
-## Import templates
+The tests cover authentication hashing, metric edge cases, CSV header normalization, data validation, and transaction rollback on import conflicts.
 
-Use Data Management to download CSV templates. Dates should be `YYYY-MM-DD`.
+## Features
+
+- Executive KPI overview and date-range filtering.
+- Sales analytics, lead funnel and campaign performance.
+- Customer revenue, targets and daily activity reporting.
+- CSV exports.
+- CSV/XLSX upload with schema validation and preview.
+- Sidebar shortcut to the Data Management import page.
+- Admin sign-in and sign-out.
+
+## Import templates and validation
+
+Use Data Management to select Sales, Leads, Campaigns or Targets, then upload CSV/XLSX. The downloadable templates show the expected headers.
 
 - Sales: `date, deal_id, owner, region, product, channel, customer, status, revenue`
 - Leads: `created_at, lead_id, owner, source, region, status`
 - Campaigns: `date, campaign, channel, spend, impressions, clicks, leads, conversions, attributed_revenue`
 - Targets: `owner, metric, target, period_start, period_end`
 
-## Operational notes
+Dates must be valid dates. Numeric values must be finite and non-negative; campaign impressions, clicks, leads and conversions must be whole numbers. Sales deal IDs and lead IDs must be unique, both within an upload and in the database. Imports are atomic: if a database uniqueness conflict occurs, the entire batch is rolled back.
 
-- SQLite on hosted ephemeral filesystems is not reliable persistent shared storage; use PostgreSQL for a team deployment.
-- The importer appends records. Sales and leads enforce unique business IDs; campaign and target imports currently append.
-- ROMI requires a consistent attribution model and reporting window.
-- CAC is simplified as campaign spend divided by acquired customers; use fully loaded acquisition costs for finance-grade CAC.
+Campaign and target imports append rows; no business-key deduplication is currently configured for those datasets.
+
+## Deployment
+
+1. Connect the GitHub repository to Streamlit Community Cloud or another Streamlit host.
+2. Configure a persistent PostgreSQL database.
+3. Add the `[auth]` and `[database]` sections to the hosting provider's private Secrets settings.
+4. Deploy `app.py`. The host installs dependencies from `requirements.txt` and uses `runtime.txt`.
+5. Keep Streamlit Secrets, database credentials and real customer data out of Git.
+
+## Operational limitations
+
+- Use PostgreSQL for shared/production deployments. Local SQLite is not suitable for concurrent multi-user hosted workloads or ephemeral hosting disks.
+- Database `create_all` creates missing tables but does not migrate existing schemas. Use a migration process before changing existing model columns.
+- ROMI is meaningful only with a consistent attribution model and reporting window.
+- CAC is simplified as campaign spend divided by acquired customers; finance-grade CAC should use fully loaded acquisition costs.
+- The application does not include audit logging, SSO/MFA, row-level authorization, scheduled reports, CRM/ads integrations, or automated forecasting. The Admin account has access to all loaded data.
+- Protect the deployed application at the hosting/network layer as an additional security control.
 
 ## Project structure
 
 ```text
-sales_marketing_intelligence/
+.
 ├── app.py
-├── database/db.py
-├── utils/data.py
-├── utils/metrics.py
+├── database/
+│   ├── __init__.py
+│   └── db.py
+├── utils/
+│   ├── __init__.py
+│   ├── auth.py
+│   ├── data.py
+│   └── metrics.py
+├── scripts/
+│   └── generate_auth_config.py
+├── tests/
+│   ├── test_auth.py
+│   ├── test_data.py
+│   └── test_metrics.py
+├── .streamlit/
+│   ├── config.toml
+│   └── secrets.toml.example
 ├── requirements.txt
-├── README.md
-├── .gitignore
-└── sample_data/
+├── requirements-dev.txt
+├── runtime.txt
+└── .gitignore
 ```
