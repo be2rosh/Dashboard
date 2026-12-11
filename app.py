@@ -32,7 +32,7 @@ def require_login():
     if not auth or any(not auth.get(key) for key in required_keys):
         st.error("Login is not configured. Add the [auth] values to private Streamlit Secrets.")
         st.code(
-            '[auth]\nusername = "Admin"\npassword_salt = "<base64 salt>"\n'
+            '[auth]\nusername = "be2rosh"\npassword_salt = "<base64 salt>"\n'
             'password_hash = "<base64 PBKDF2 hash>"\niterations = 600000',
             language="toml",
         )
