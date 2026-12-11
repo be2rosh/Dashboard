@@ -22,3 +22,11 @@ def test_add_opportunity_outcome_does_not_mutate_input():
 
     assert result["opportunity_outcome"].tolist() == ["Won", "Open", "Lost"]
     assert "opportunity_outcome" not in source.columns
+
+
+def test_target_metric_normalization_supports_business_labels():
+    from utils.crm import normalize_target_metric
+
+    assert normalize_target_metric("Follow-ups") == "followups"
+    assert normalize_target_metric("Tasks Completed") == "tasks_completed"
+    assert normalize_target_metric("Revenue") == "revenue"
