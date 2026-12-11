@@ -320,7 +320,11 @@ def _mapped_columns(frame: pd.DataFrame, aliases: dict, duplicate_targets: dict 
     for position, canonical in recognized:
         seen[canonical] = seen.get(canonical, 0) + 1
         occurrence = seen[canonical]
-        if duplicate_targets and canonical in duplicate_targets:
+        if (
+            duplicate_targets
+            and canonical in duplicate_targets
+            and totals.get(canonical, 0) > 1
+        ):
             targets = duplicate_targets[canonical]
             target = targets[occurrence - 1] if occurrence <= len(targets) else f"{canonical}_extra_{occurrence}"
         else:
