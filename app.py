@@ -58,7 +58,6 @@ def require_login():
         """,
         unsafe_allow_html=True,
     )
-    st.markdown('<div class="login-panel">', unsafe_allow_html=True)
     st.subheader("Welcome back")
     with st.form("login_form"):
         username = st.text_input("Username")
