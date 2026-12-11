@@ -49,6 +49,13 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
             "Employee Name", "Employee Code", "Client Type", "Sub Type",
         }.issubset(rendered_filter_labels)
         assert any("Import File" in element.label for element in app.sidebar.button)
+        assert "Purchase Orders" in app.sidebar.radio[0].options
+
+        app.session_state["workspace_page"] = "Purchase Orders"
+        app.run()
+        assert not app.exception, "\\n".join(str(error.value) for error in app.exception)
+        assert any(element.label == "Upload Purchase Order File (CSV or XLSX)" for element in app.file_uploader)
+        assert any(element.label == "Download CSV Template" for element in app.button)
     finally:
         if previous_secrets is None:
             secrets_file.unlink(missing_ok=True)
