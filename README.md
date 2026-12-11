@@ -16,7 +16,7 @@ Copy its `[auth]` output into `.streamlit/secrets.toml` for local use, or into t
 
 ## Environment
 
-- Python **3.11** (selected in `runtime.txt`).
+- Python **3.14** for CI, matching the version shown in the supplied Community Cloud deployment log. Community Cloud Python is selected in the app creation Advanced settings, not through `runtime.txt`.
 - Dependency constraints are in `requirements.txt`.
 - The Streamlit configuration is in `.streamlit/config.toml`.
 - `.gitignore` excludes local secrets, virtual environments, and SQLite database files.
@@ -24,7 +24,7 @@ Copy its `[auth]` output into `.streamlit/secrets.toml` for local use, or into t
 ### Windows (PowerShell)
 
 ```powershell
-py -3.11 -m venv .venv
+py -3.14 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -37,7 +37,7 @@ Paste the generated `[auth]` block into `.streamlit/secrets.toml`. For local SQL
 ### macOS / Linux
 
 ```bash
-python3.11 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements.txt
@@ -107,7 +107,7 @@ Campaign and target imports append rows; no business-key deduplication is curren
 1. Connect the GitHub repository to Streamlit Community Cloud or another Streamlit host.
 2. Configure a persistent PostgreSQL database.
 3. Add the `[auth]` and `[database]` sections to the hosting provider's private Secrets settings.
-4. Deploy `app.py`. The host installs dependencies from `requirements.txt` and uses `runtime.txt`.
+4. In Streamlit Community Cloud, select Python 3.14 in Advanced settings (the supplied deployment log showed Python 3.14.10), paste the private Secrets, and deploy `app.py`. Community Cloud reads dependencies from `requirements.txt`.
 5. Keep Streamlit Secrets, database credentials and real customer data out of Git.
 
 ## Operational limitations
