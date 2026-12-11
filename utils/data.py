@@ -15,6 +15,15 @@ ALIASES = {
     "deal_id": ["deal_id", "sale_id", "opportunity_id"],
     "lead_id": ["lead_id"],
     "owner": ["owner", "salesperson", "employee", "assigned_to", "username"],
+    "division": ["division", "business_division"],
+    "zone": ["zone", "sales_zone"],
+    "state": ["state", "province"],
+    "city": ["city", "town"],
+    "employee_designation": ["employee_designation", "designation", "job_title"],
+    "employee_name": ["employee_name", "salesperson_name", "staff_name"],
+    "employee_code": ["employee_code", "emp_code", "staff_code"],
+    "client_type": ["client_type", "customer_type", "account_type"],
+    "sub_type": ["sub_type", "client_sub_type", "customer_sub_type"],
     "region": ["region", "territory", "location"],
     "product": ["product", "service", "sku"],
     "channel": ["channel", "source_channel", "marketing_channel"],
@@ -49,7 +58,11 @@ NUMERIC_COLUMNS = {
 }
 INTEGER_COLUMNS = {"Sales": [], "Leads": [], "Campaigns": ["impressions", "clicks", "leads", "conversions"], "Targets": []}
 STRING_COLUMNS = {
-    "Sales": ["deal_id", "owner", "region", "product", "channel", "customer", "status"],
+    "Sales": [
+        "deal_id", "owner", "region", "product", "channel", "customer", "status",
+        "division", "zone", "state", "city", "employee_designation",
+        "employee_name", "employee_code", "client_type", "sub_type",
+    ],
     "Leads": ["lead_id", "owner", "source", "region", "status"],
     "Campaigns": ["campaign", "channel"],
     "Targets": ["owner", "metric"],
@@ -172,6 +185,12 @@ def import_records(session, dataset, df):
                 region=str(data.get("region") or ""), product=str(data.get("product") or ""),
                 channel=str(data.get("channel") or ""), customer=str(data.get("customer") or ""),
                 status=str(data["status"]), revenue=float(data["revenue"]),
+                division=str(data.get("division") or ""), zone=str(data.get("zone") or ""),
+                state=str(data.get("state") or ""), city=str(data.get("city") or ""),
+                employee_designation=str(data.get("employee_designation") or ""),
+                employee_name=str(data.get("employee_name") or data.get("owner") or ""),
+                employee_code=str(data.get("employee_code") or ""),
+                client_type=str(data.get("client_type") or ""), sub_type=str(data.get("sub_type") or ""),
             )
         elif dataset == "Leads":
             obj = Lead(
