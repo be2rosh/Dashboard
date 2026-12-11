@@ -19,6 +19,7 @@ Copy its `[auth]` output into `.streamlit/secrets.toml` for local use, or into t
 - Python **3.14** for CI, matching the version shown in the supplied Community Cloud deployment log. Community Cloud Python is selected in the app creation Advanced settings, not through `runtime.txt`.
 - Dependency constraints are in `requirements.txt`.
 - The Streamlit configuration is in `.streamlit/config.toml`.
+- The visual theme is maintained in `assets/style.css` and loaded by `app.py`.
 - `.gitignore` excludes local secrets, virtual environments, and SQLite database files.
 
 ### Windows (PowerShell)
@@ -124,6 +125,8 @@ Campaign and target imports append rows; no business-key deduplication is curren
 ```text
 .
 ├── app.py
+├── assets/
+│   └── style.css
 ├── database/
 │   ├── __init__.py
 │   └── db.py
@@ -143,6 +146,5 @@ Campaign and target imports append rows; no business-key deduplication is curren
 │   └── secrets.toml.example
 ├── requirements.txt
 ├── requirements-dev.txt
-├── runtime.txt
 └── .gitignore
 ```
