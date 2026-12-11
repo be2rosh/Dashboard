@@ -1,4 +1,5 @@
 import hmac
+from html import escape
 
 import streamlit as st
 import pandas as pd
@@ -15,11 +16,21 @@ from pathlib import Path
 st.set_page_config(page_title="RevenueOS | Sales & Marketing Intelligence", page_icon="📊", layout="wide")
 
 
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+
+
 def load_custom_styles():
     """Load the shared RevenueOS CSS theme from the assets directory."""
-    css_file = Path(__file__).resolve().parent / "assets" / "style.css"
-    css = css_file.read_text(encoding="utf-8")
+    css = (ASSETS_DIR / "style.css").read_text(encoding="utf-8")
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+
+
+def render_html_fragment(filename, **values):
+    """Render a small, escaped HTML template from the assets directory."""
+    fragment = (ASSETS_DIR / filename).read_text(encoding="utf-8")
+    for key, value in values.items():
+        fragment = fragment.replace("{{" + key.upper() + "}}", escape(str(value)))
+    st.markdown(fragment, unsafe_allow_html=True)
 
 
 load_custom_styles()
@@ -48,16 +59,7 @@ def require_login():
     if st.session_state.get("authenticated"):
         return st.session_state.get("user", {"username": str(auth["username"]), "name": "Admin"})
 
-    st.markdown(
-        """
-        <div class="login-intro">
-            <div class="login-mark">R</div>
-            <div class="login-kicker">Revenue intelligence workspace</div>
-            <div class="login-subtitle">Sign in to review performance, pipeline and marketing results.</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    render_html_fragment("login_header.html")
     st.subheader("Welcome back")
     with st.form("login_form"):
         username = st.text_input("Username")
@@ -92,26 +94,8 @@ pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing 
 def open_import_page():
     st.session_state["workspace_page"] = "Data Management"
 
-st.sidebar.markdown(
-    """
-    <div class="revenueos-brand">
-        <div class="revenueos-mark">R</div>
-        <div>
-            <div class="revenueos-name">RevenueOS</div>
-            <div class="revenueos-tagline">SALES INTELLIGENCE</div>
-        </div>
-    </div>
-    <div class="sidebar-account">
-        <div class="sidebar-avatar">A</div>
-        <div>
-            <div class="sidebar-account-name">Administrator <span class="sidebar-online"></span></div>
-            <div class="sidebar-account-role">Workspace access enabled</div>
-        </div>
-    </div>
-    <div class="sidebar-section-label">WORKSPACE NAVIGATION</div>
-    """,
-    unsafe_allow_html=True,
-)
+render_html_fragment("sidebar_brand.html")
+st.sidebar.markdown('<div class="sidebar-section-label">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
 page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed", key="workspace_page")
 st.sidebar.divider()
 st.sidebar.caption("Shared analytics workspace")
@@ -147,15 +131,7 @@ with get_session() as session:
     activities_df = pd.DataFrame([{"report_date":x.report_date,"owner":x.owner,"calls":x.calls,"meetings":x.meetings,"followups":x.followups,"proposals":x.proposals,"tasks_completed":x.tasks_completed,"tasks_pending":x.tasks_pending,"notes":x.notes} for x in activities])
     targets_df = pd.DataFrame([{"owner":x.owner,"metric":x.metric,"target":x.target,"period_start":x.period_start,"period_end":x.period_end} for x in targets])
 
-    st.markdown(
-        f"""
-        <div class="page-context">
-            <span class="page-context-label">REVENUEOS / PERFORMANCE CENTER</span>
-            <span class="page-context-period">{start_date:%d %b %Y} — {end_date:%d %b %Y}</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    render_html_fragment("page_context.html", start_date=f"{start_date:%d %b %Y}", end_date=f"{end_date:%d %b %Y}")
     st.title(page)
     st.caption("Sales, marketing and operational performance · Signed in as Admin")
 
