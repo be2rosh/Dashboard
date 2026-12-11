@@ -9,7 +9,6 @@ from sqlalchemy.orm import sessionmaker
 
 from database.db import Base, PurchaseOrder, PurchaseOrderDispatch
 from utils.purchase_orders import (
-    PO_LABELS,
     create_purchase_order_dispatch_records,
     create_purchase_orders,
     normalize_dispatch_columns,
@@ -204,3 +203,36 @@ def test_excel_error_values_are_not_presented_as_po_status():
 
     assert errors == []
     assert clean.iloc[0]["po_status"] == ""
+
+def test_multi_sheet_cost_workbook_recognizes_po_cpm_and_dispatch_tabs():
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        _valid_po_frame().to_excel(writer, sheet_name="Purchase Order", index=False)
+        _valid_po_frame().to_excel(writer, sheet_name="CPM", index=False)
+        _asset_dispatch_frame().to_excel(
+            writer, sheet_name="Assets PO dispatch Details", index=False
+        )
+        pd.DataFrame({"Unused": [1]}).to_excel(writer, sheet_name="Sheet17", index=False)
+    buffer.name = "cost_sheet_and_dispatch.xlsx"
+
+    workbook = read_purchase_order_workbook(buffer)
+
+    assert [name for name, _frame in workbook["po_sheets"]] == ["Purchase Order", "CPM"]
+    assert workbook["dispatch_sheet"][0] == "Assets PO dispatch Details"
+    assert workbook["ignored_sheets"] == ["Sheet17"]
+
+
+def test_cpm_invoice_row_inherits_po_date_for_same_po_number():
+    frame = pd.DataFrame({
+        "PO Number": ["4800010048", "4800010048"],
+        "PO Date": ["23/01/2025", None],
+        "Vendor Name": ["CPM", "CPM"],
+        "Invoice No.": ["INV-1", "INV-2"],
+        "Invoice Date": ["24/01/2025", "24/02/2025"],
+    })
+    normalized = normalize_purchase_order_columns(frame, source_sheet="CPM")
+    clean, errors = validate_purchase_order_frame(normalized)
+
+    assert errors == []
+    assert clean["po_date"].tolist() == [date(2025, 1, 23), date(2025, 1, 23)]
+    assert clean["invoice_no"].tolist() == ["INV-1", "INV-2"]
