@@ -77,7 +77,8 @@ ALIASES = {
     "vendor_name": {"vendor_name", "vendor", "supplier_name", "supplier"},
     "qty": {"qty", "quantity"},
     "total_amount_wo_gst": {
-        "total_amount_wo_gst", "total_amount_without_gst", "amount_without_gst",
+        "total_amount_wo_gst", "total_amount_w_o_gst",
+        "total_amount_without_gst", "amount_without_gst",
     },
     "gst_amount": {"gst_amount", "tax_amount"},
     "gst_rate": {"gst_rate", "gst_percentage", "tax_rate"},
@@ -203,7 +204,7 @@ def validate_purchase_order_frame(frame: pd.DataFrame) -> tuple[pd.DataFrame, li
         is_blank = values.isna()
         if pd.api.types.is_object_dtype(values) or pd.api.types.is_string_dtype(values):
             is_blank = is_blank | values.astype("string").str.strip().eq("").fillna(False)
-        parsed = pd.to_datetime(values, errors="coerce", dayfirst=True)
+        parsed = pd.to_datetime(values, errors="coerce", dayfirst=True, format="mixed")
         invalid = parsed.isna() & ~is_blank
         if column == "po_date":
             invalid = parsed.isna()
@@ -231,7 +232,7 @@ def validate_purchase_order_frame(frame: pd.DataFrame) -> tuple[pd.DataFrame, li
     blank_month = out["month"].isna() | out["month"].astype("string").str.strip().eq("")
     if "po_date" in out.columns:
         out.loc[blank_month, "month"] = pd.to_datetime(
-            out.loc[blank_month, "po_date"], errors="coerce"
+            out.loc[blank_month, "po_date"], errors="coerce", format="mixed"
         ).dt.strftime("%b %Y")
 
     if "print_for_payment" in out.columns:
