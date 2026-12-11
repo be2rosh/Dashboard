@@ -4,9 +4,19 @@ A Streamlit application for sales, marketing, lead, target and daily execution r
 
 ## Access model
 
-This version intentionally has **no application login, authentication, or role-based authorization**. Anyone who can reach the deployed app can access every dashboard section, view the connected database data, upload records, and use Data Management.
+The dashboard requires a single **Admin** login. Credentials are read from Streamlit Secrets and are not stored in this repository. After signing in, the Admin account can access every dashboard section, including Data Management. The password is verified using PBKDF2-HMAC-SHA256.
 
-**Do not deploy this version publicly or use it with confidential/customer data.** Restrict access at the hosting/network layer or restore authentication before production use.
+Configure these values in your private Streamlit Secrets:
+
+```toml
+[auth]
+username = "Admin"
+password_salt = "<base64 salt>"
+password_hash = "<base64 PBKDF2 hash>"
+iterations = 600000
+```
+
+Never commit real credentials, salts, password hashes, or `.streamlit/secrets.toml` to GitHub.
 
 ## Features
 
@@ -25,14 +35,14 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-For local SQLite storage, no user secrets are required. A database URL can be supplied through `DATABASE_URL` or Streamlit's `[database].url` secret.
+Configure both the `[auth]` credentials and database URL in Streamlit Secrets before starting the app. A database URL can also be supplied through `DATABASE_URL`.
 
 ## Deploy
 
 1. Configure a persistent PostgreSQL database for hosted deployments.
 2. Deploy `app.py` through your Streamlit hosting provider.
-3. Configure the database URL in the hosting environment.
-4. Because the app has no internal access controls, enforce access restrictions outside the app before exposing it to anyone.
+3. Add the `[auth]` section and database URL in the app's private Streamlit Secrets settings.
+4. Keep those secrets out of GitHub.
 
 ## Import templates
 
