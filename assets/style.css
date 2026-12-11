@@ -454,3 +454,27 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
     padding-top: 8px;
   }
 }
+
+
+/* Keep the workspace identity grouped at the very top of the sidebar. */
+[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+  padding-top: 0.9rem;
+}
+[data-testid="stSidebar"] .revenueos-brand {
+  padding-top: 5px;
+  padding-bottom: 17px;
+  margin-bottom: 14px;
+}
+.sidebar-performance-label {
+  color: #8fa0c6;
+  font-size: 0.61rem;
+  font-weight: 850;
+  letter-spacing: 0.13em;
+  line-height: 1.6;
+  padding: 0 5px 20px;
+  margin-top: -8px;
+}
+.page-context-date {
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
