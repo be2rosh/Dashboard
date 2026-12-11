@@ -1,2 +1,1 @@
-date,deal_id,owner,region,product,channel,customer,status,revenue
-2026-12-01,DEMO-001,sales01,North,Product A,Direct,Demo Customer,Won,125000
+date,deal_id,owner,employee_name,employee_code,employee_designation,division,zone,state,city,region,client_type,sub_type,customer,product,channel,status,revenue
