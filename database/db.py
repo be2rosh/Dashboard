@@ -35,6 +35,38 @@ class Sales(Base):
     sub_type: Mapped[str] = mapped_column(String(120), default="")
 
 
+class PurchaseOrder(Base):
+    """One row per purchase-order line or register entry; PO numbers may repeat."""
+    __tablename__ = "purchase_orders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    month: Mapped[str] = mapped_column(String(40), default="")
+    po_type: Mapped[str] = mapped_column(String(120), default="")
+    channel: Mapped[str] = mapped_column(String(120), default="")
+    region_national: Mapped[str] = mapped_column(String(120), default="")
+    rtmm: Mapped[str] = mapped_column(String(120), default="")
+    brand: Mapped[str] = mapped_column(String(160), default="")
+    elements: Mapped[str] = mapped_column(String(200), default="")
+    activity_name: Mapped[str] = mapped_column(String(240), default="")
+    vendor_name: Mapped[str] = mapped_column(String(240), default="")
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    total_amount_wo_gst: Mapped[float] = mapped_column(Float, default=0)
+    gst_amount: Mapped[float] = mapped_column(Float, default=0)
+    gst_rate: Mapped[float] = mapped_column(Float, default=0)
+    total_amount_with_gst: Mapped[float] = mapped_column(Float, default=0)
+    invoice_no: Mapped[str] = mapped_column(String(120), default="")
+    invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    invoice_amount: Mapped[float] = mapped_column(Float, default=0)
+    po_number: Mapped[str] = mapped_column(String(120), index=True)
+    po_date: Mapped[date_type] = mapped_column(Date, index=True)
+    po_validity: Mapped[str] = mapped_column(String(120), default="")
+    po_status: Mapped[str] = mapped_column(String(80), default="")
+    print_for_payment: Mapped[str] = mapped_column(String(10), default="")
+    remarks: Mapped[str] = mapped_column(Text, default="")
+    due_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    payment_status: Mapped[str] = mapped_column(String(80), default="")
+
+
 class Lead(Base):
     __tablename__ = "leads"
 
