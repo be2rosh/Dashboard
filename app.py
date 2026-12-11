@@ -1,33 +1,38 @@
+"""RevenueOS sales CRM dashboard."""
 import hmac
-from html import escape
-
-import streamlit as st
-import pandas as pd
-import plotly.express as px
 from datetime import date
-from sqlalchemy import select
-from database.db import init_db, get_session, Sales, Lead, Campaign, Activity, Target
-from utils.auth import verify_password
-from utils.data import read_upload, normalize_columns, validate_frame, import_records
-from utils.metrics import safe_div, money
-from utils.reporting import apply_column_filter, build_excel_workbook
-
+from html import escape
 from pathlib import Path
 
-st.set_page_config(page_title="RevenueOS | Sales & Marketing Intelligence", page_icon="📊", layout="wide")
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+from sqlalchemy import select
 
+from database.db import Activity, Sales, Target, get_session, init_db
+from utils.auth import verify_password
+from utils.crm import add_opportunity_outcome
+from utils.data import import_records, normalize_columns, read_upload, validate_frame
+from utils.metrics import money, safe_div
+from utils.reporting import apply_column_filter, build_excel_workbook
+
+st.set_page_config(
+    page_title="RevenueOS | Sales CRM",
+    page_icon="📊",
+    layout="wide",
+)
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 
 def load_custom_styles():
-    """Load the shared RevenueOS CSS theme from the assets directory."""
+    """Load the shared RevenueOS CSS theme."""
     css = (ASSETS_DIR / "style.css").read_text(encoding="utf-8")
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 
 def render_html_fragment(filename, container=None, **values):
-    """Render an escaped HTML template in the main area or a supplied Streamlit container."""
+    """Render an HTML template, escaping all dynamic values."""
     fragment = (ASSETS_DIR / filename).read_text(encoding="utf-8")
     for key, value in values.items():
         fragment = fragment.replace("{{" + key.upper() + "}}", escape(str(value)))
@@ -41,8 +46,9 @@ px.defaults.color_discrete_sequence = [
     "#5367E8", "#16A88A", "#F0A34A", "#8995B5", "#AB72D5", "#35A9C8"
 ]
 
+
 def require_login():
-    """Require the single Admin account configured in private Streamlit Secrets."""
+    """Require the Admin account configured in private Streamlit Secrets."""
     try:
         auth = st.secrets["auth"]
     except Exception:
@@ -59,20 +65,25 @@ def require_login():
         st.stop()
 
     if st.session_state.get("authenticated"):
-        return st.session_state.get("user", {"username": str(auth["username"]), "name": "Admin"})
+        return st.session_state.get(
+            "user", {"username": str(auth["username"]), "name": "Admin"}
+        )
 
     render_html_fragment("login_header.html")
     st.subheader("Welcome back")
     with st.form("login_form"):
         username = st.text_input("Username")
         password = st.text_input("Password", type="password")
-        submitted = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+        submitted = st.form_submit_button(
+            "Sign in", type="primary", use_container_width=True
+        )
 
     if submitted:
         try:
             username_valid = hmac.compare_digest(username, str(auth["username"]))
         except (TypeError, ValueError):
             username_valid = False
+
         password_valid = verify_password(
             password,
             str(auth["password_salt"]),
@@ -80,9 +91,11 @@ def require_login():
             auth.get("iterations", 600000),
         )
         if username_valid and password_valid:
-            signed_in_user = {"username": str(auth["username"]), "name": "Admin"}
             st.session_state["authenticated"] = True
-            st.session_state["user"] = signed_in_user
+            st.session_state["user"] = {
+                "username": str(auth["username"]),
+                "name": "Admin",
+            }
             st.rerun()
         st.error("Invalid username or password.")
 
@@ -91,100 +104,129 @@ def require_login():
 
 user = require_login()
 init_db()
-pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing Analytics", "Campaign Analysis", "Customer & Revenue", "Targets", "Daily Execution", "Reports", "Data Management"]
+
+PAGES = [
+    "Sales Overview",
+    "Opportunity Pipeline",
+    "Customer Accounts",
+    "Sales Performance",
+    "Sales Activities",
+    "Sales Targets",
+    "Reports",
+    "Data Management",
+]
+
 
 def open_import_page():
     st.session_state["workspace_page"] = "Data Management"
 
 
+# Each dropdown is connected to a real CRM field already held in the sales database.
 FILTERS_BY_PAGE = {
-    "Executive Overview": [
-        ("owner", "Employee / owner", (("sales", "owner"), ("leads", "owner"), ("activities", "owner"), ("targets", "owner"))),
-        ("region", "Region", (("sales", "region"), ("leads", "region"))),
+    "Sales Overview": [
+        ("division", "Division", (("sales", "division"),)),
+        ("zone", "Zone", (("sales", "zone"),)),
+        ("state", "State", (("sales", "state"),)),
+        ("city", "City", (("sales", "city"),)),
+        ("employee_designation", "Employee Designation", (("sales", "employee_designation"),)),
+        ("employee_name", "Employee Name", (("sales", "employee_name"), ("activities", "owner"), ("targets", "owner"))),
+        ("employee_code", "Employee Code", (("sales", "employee_code"),)),
+        ("client_type", "Client Type", (("sales", "client_type"),)),
+        ("sub_type", "Sub Type", (("sales", "sub_type"),)),
+        ("status", "Opportunity Status", (("sales", "status"),)),
         ("product", "Product", (("sales", "product"),)),
         ("customer", "Customer", (("sales", "customer"),)),
-        ("sales_status", "Sales status", (("sales", "status"),)),
-        ("lead_source", "Lead source", (("leads", "source"),)),
-        ("lead_status", "Lead status", (("leads", "status"),)),
-        ("campaign", "Campaign", (("campaigns", "campaign"),)),
-        ("marketing_channel", "Marketing channel", (("campaigns", "channel"),)),
-        ("target_metric", "Target metric", (("targets", "metric"),)),
     ],
-    "Sales Analytics": [
-        ("owner", "Employee / owner", (("sales", "owner"),)),
-        ("region", "Region", (("sales", "region"),)),
+    "Opportunity Pipeline": [
+        ("division", "Division", (("sales", "division"),)),
+        ("zone", "Zone", (("sales", "zone"),)),
+        ("state", "State", (("sales", "state"),)),
+        ("city", "City", (("sales", "city"),)),
+        ("employee_designation", "Employee Designation", (("sales", "employee_designation"),)),
+        ("employee_name", "Employee Name", (("sales", "employee_name"),)),
+        ("employee_code", "Employee Code", (("sales", "employee_code"),)),
+        ("client_type", "Client Type", (("sales", "client_type"),)),
+        ("sub_type", "Sub Type", (("sales", "sub_type"),)),
+        ("status", "Opportunity Status", (("sales", "status"),)),
         ("product", "Product", (("sales", "product"),)),
         ("customer", "Customer", (("sales", "customer"),)),
-        ("sales_status", "Deal status", (("sales", "status"),)),
-        ("sales_channel", "Sales channel", (("sales", "channel"),)),
     ],
-    "Lead Management": [
-        ("owner", "Employee / owner", (("leads", "owner"),)),
-        ("region", "Region", (("leads", "region"),)),
-        ("lead_source", "Lead source", (("leads", "source"),)),
-        ("lead_status", "Lead status", (("leads", "status"),)),
-    ],
-    "Marketing Analytics": [
-        ("campaign", "Campaign", (("campaigns", "campaign"),)),
-        ("marketing_channel", "Marketing channel", (("campaigns", "channel"),)),
-    ],
-    "Campaign Analysis": [
-        ("campaign", "Campaign", (("campaigns", "campaign"),)),
-        ("marketing_channel", "Marketing channel", (("campaigns", "channel"),)),
-    ],
-    "Customer & Revenue": [
+    "Customer Accounts": [
+        ("division", "Division", (("sales", "division"),)),
+        ("zone", "Zone", (("sales", "zone"),)),
+        ("state", "State", (("sales", "state"),)),
+        ("city", "City", (("sales", "city"),)),
+        ("employee_designation", "Employee Designation", (("sales", "employee_designation"),)),
+        ("employee_name", "Employee Name", (("sales", "employee_name"),)),
+        ("employee_code", "Employee Code", (("sales", "employee_code"),)),
+        ("client_type", "Client Type", (("sales", "client_type"),)),
+        ("sub_type", "Sub Type", (("sales", "sub_type"),)),
         ("customer", "Customer", (("sales", "customer"),)),
-        ("owner", "Employee / owner", (("sales", "owner"),)),
-        ("region", "Region", (("sales", "region"),)),
         ("product", "Product", (("sales", "product"),)),
-        ("sales_channel", "Sales channel", (("sales", "channel"),)),
     ],
-    "Targets": [
-        ("owner", "Employee / owner", (("targets", "owner"),)),
-        ("target_metric", "Target metric", (("targets", "metric"),)),
+    "Sales Performance": [
+        ("division", "Division", (("sales", "division"),)),
+        ("zone", "Zone", (("sales", "zone"),)),
+        ("state", "State", (("sales", "state"),)),
+        ("city", "City", (("sales", "city"),)),
+        ("employee_designation", "Employee Designation", (("sales", "employee_designation"),)),
+        ("employee_name", "Employee Name", (("sales", "employee_name"),)),
+        ("employee_code", "Employee Code", (("sales", "employee_code"),)),
+        ("client_type", "Client Type", (("sales", "client_type"),)),
+        ("sub_type", "Sub Type", (("sales", "sub_type"),)),
+        ("status", "Opportunity Status", (("sales", "status"),)),
+        ("product", "Product", (("sales", "product"),)),
     ],
-    "Daily Execution": [
-        ("owner", "Employee / owner", (("activities", "owner"),)),
+    "Sales Activities": [
+        ("employee_name", "Employee Name", (("activities", "owner"),)),
+    ],
+    "Sales Targets": [
+        ("employee_name", "Employee Name", (("targets", "owner"),)),
+        ("target_metric", "Target Metric", (("targets", "metric"),)),
     ],
 }
 
 FILTERS_BY_REPORT_DATASET = {
-    "Sales": FILTERS_BY_PAGE["Sales Analytics"],
-    "Leads": FILTERS_BY_PAGE["Lead Management"],
-    "Campaigns": FILTERS_BY_PAGE["Campaign Analysis"],
-    "Daily Activities": FILTERS_BY_PAGE["Daily Execution"],
-    "Targets": FILTERS_BY_PAGE["Targets"],
+    "Sales Opportunities": FILTERS_BY_PAGE["Opportunity Pipeline"],
+    "Sales Activities": FILTERS_BY_PAGE["Sales Activities"],
+    "Sales Targets": FILTERS_BY_PAGE["Sales Targets"],
 }
 
 
 def filter_options(frames, targets):
-    """Build dropdown options from real, nonblank values in the relevant datasets."""
+    """Build dropdown options from distinct nonblank values in CRM data."""
     values = set()
     for frame_name, column in targets:
         frame = frames.get(frame_name, pd.DataFrame())
-        if column not in frame.columns:
+        if column not in frame.columns or frame.empty:
             continue
         series = frame[column].dropna().astype(str).str.strip()
-        values.update(value for value in series.tolist() if value and value.lower() != "nan")
+        values.update(
+            value for value in series.tolist()
+            if value and value.casefold() != "nan"
+        )
     return ["All", *sorted(values, key=str.casefold)]
 
 
 def filter_frames(frames, specs, selections):
-    """Apply the active report selections to every relevant DataFrame."""
+    """Apply the selected dropdown values to their corresponding CRM frames."""
     filtered = {name: frame.copy() for name, frame in frames.items()}
     for key, _label, targets in specs:
         selected = selections.get(key, "All")
         if selected == "All":
             continue
         for frame_name, column in targets:
-            filtered[frame_name] = apply_column_filter(filtered[frame_name], column, selected)
+            filtered[frame_name] = apply_column_filter(
+                filtered[frame_name], column, selected
+            )
     return filtered
 
 
 def render_filter_toolbar(context, frames, specs, current_date_range, default_start, today):
-    """Render screenshot-style date and dropdown filters with an explicit View Report action."""
+    """Render date and CRM dropdown filters with Apply and Reset actions."""
     state_key = f"active_report_filters_{context}"
     reset_pending_key = f"reset_report_filters_{context}"
+
     if st.session_state.pop(reset_pending_key, False):
         st.session_state["report_date_range"] = (default_start, today)
         st.session_state.pop(state_key, None)
@@ -203,11 +245,17 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
     date_range_value = current_date_range
 
     with st.container(border=True):
-        st.markdown('<div class="report-filter-heading">REPORT FILTERS</div>', unsafe_allow_html=True)
-        st.caption("Choose the fields you want to narrow down, then select View Report.")
+        st.markdown(
+            '<div class="report-filter-heading">SALES CRM FILTERS</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption("Set the reporting period and CRM dimensions, then select View Report.")
         with st.form(f"report_filter_form_{context}"):
             controls = [("date", None, None, None)]
-            controls.extend(("select", key, label, targets) for key, label, targets in specs)
+            controls.extend(
+                ("select", key, label, targets)
+                for key, label, targets in specs
+            )
 
             for row_start in range(0, len(controls), 6):
                 row_columns = st.columns(6, gap="medium")
@@ -216,14 +264,17 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
                     with row_columns[offset]:
                         if kind == "date":
                             date_range_value = st.date_input(
-                                "Select date range",
+                                "Select Date Range",
                                 value=current_date_range,
                                 key="reporting_date_range_picker",
                             )
                         else:
                             options = filter_options(frames, targets)
                             widget_key = f"report_filter_{context}_{key}"
-                            if widget_key in st.session_state and st.session_state[widget_key] not in options:
+                            if (
+                                widget_key in st.session_state
+                                and st.session_state[widget_key] not in options
+                            ):
                                 del st.session_state[widget_key]
                             previous = active_filters.get(key, "All")
                             if previous not in options:
@@ -236,7 +287,7 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
                                 disabled=len(options) == 1,
                             )
 
-            action_columns = st.columns([1.35, 1.35, 5.3])
+            action_columns = st.columns([1.4, 1.4, 5.2])
             with action_columns[0]:
                 view_clicked = st.form_submit_button(
                     "View Report", type="primary", use_container_width=True
@@ -265,69 +316,167 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
     return active_filters
 
 
+def sales_frames_from_records(sales, activities, targets):
+    """Convert database records to DataFrames for the sales CRM."""
+    sales_rows = []
+    for row in sales:
+        employee_name = row.employee_name.strip() if row.employee_name else row.owner
+        sales_rows.append({
+            "date": row.date,
+            "deal_id": row.deal_id,
+            "owner": row.owner,
+            "employee_name": employee_name,
+            "employee_code": row.employee_code or "",
+            "employee_designation": row.employee_designation or "",
+            "division": row.division or "",
+            "zone": row.zone or "",
+            "state": row.state or "",
+            "city": row.city or "",
+            "region": row.region or "",
+            "client_type": row.client_type or "",
+            "sub_type": row.sub_type or "",
+            "customer": row.customer or "",
+            "product": row.product or "",
+            "channel": row.channel or "",
+            "status": row.status or "",
+            "revenue": row.revenue or 0,
+        })
+
+    activity_rows = [{
+        "report_date": row.report_date,
+        "owner": row.owner,
+        "calls": row.calls,
+        "meetings": row.meetings,
+        "followups": row.followups,
+        "proposals": row.proposals,
+        "tasks_completed": row.tasks_completed,
+        "tasks_pending": row.tasks_pending,
+        "notes": row.notes,
+    } for row in activities]
+
+    target_rows = [{
+        "owner": row.owner,
+        "metric": row.metric,
+        "target": row.target,
+        "period_start": row.period_start,
+        "period_end": row.period_end,
+    } for row in targets]
+
+    sales_df = pd.DataFrame(sales_rows)
+    if not sales_df.empty:
+        sales_df = add_opportunity_outcome(sales_df)
+
+    return sales_df, pd.DataFrame(activity_rows), pd.DataFrame(target_rows)
+
+
+def target_actual(target_row, sales_df, activities_df):
+    """Calculate an individual's actual result for a supported CRM target."""
+    employee = str(target_row["owner"]).strip()
+    metric = str(target_row["metric"]).strip().casefold()
+
+    if not sales_df.empty:
+        rep_sales = sales_df[sales_df.employee_name.astype(str).str.strip() == employee]
+    else:
+        rep_sales = sales_df
+
+    if not activities_df.empty:
+        rep_activities = activities_df[
+            activities_df.owner.astype(str).str.strip() == employee
+        ]
+    else:
+        rep_activities = activities_df
+
+    if metric == "revenue":
+        won = rep_sales[rep_sales.opportunity_outcome == "Won"]
+        return float(won.revenue.sum()) if not won.empty else 0.0
+    if metric == "deals":
+        won = rep_sales[rep_sales.opportunity_outcome == "Won"]
+        return float(len(won))
+    if metric == "opportunities":
+        return float(len(rep_sales))
+    if metric in {"calls", "meetings", "followups", "proposals", "tasks_completed", "tasks_pending"}:
+        return float(rep_activities[metric].sum()) if not rep_activities.empty else 0.0
+    return 0.0
+
+
 render_html_fragment("sidebar_brand.html", container=st.sidebar)
-st.sidebar.markdown('<div class="sidebar-section-label">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
-page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed", key="workspace_page")
+st.sidebar.markdown(
+    '<div class="sidebar-section-label">SALES WORKSPACE</div>',
+    unsafe_allow_html=True,
+)
+page = st.sidebar.radio(
+    "WORKSPACE",
+    PAGES,
+    label_visibility="collapsed",
+    key="workspace_page",
+)
 st.sidebar.divider()
-st.sidebar.caption("Shared analytics workspace")
-st.sidebar.caption("Data is filtered by the selected reporting period.")
+st.sidebar.caption("Sales CRM · Opportunities, customers and performance")
 
 with get_session() as session:
     today = date.today()
     default_start = today.replace(day=1)
     if "report_date_range" not in st.session_state:
         st.session_state["report_date_range"] = (default_start, today)
+
     date_range = st.session_state.get("report_date_range", (default_start, today))
     if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
         start_date, end_date = date_range
     else:
         start_date, end_date = default_start, today
+
     if start_date > end_date:
         st.sidebar.error("Start date must be before end date.")
         st.stop()
 
-    sales_q = select(Sales).where(Sales.date >= start_date, Sales.date <= end_date)
-    leads_q = select(Lead).where(Lead.created_at >= start_date, Lead.created_at <= end_date)
-    campaigns_q = select(Campaign).where(Campaign.date >= start_date, Campaign.date <= end_date)
-    activities_q = select(Activity).where(Activity.report_date >= start_date, Activity.report_date <= end_date)
-    targets_q = select(Target).where(Target.period_start <= end_date, Target.period_end >= start_date)
-    sales = session.scalars(sales_q).all()
-    leads = session.scalars(leads_q).all()
-    campaigns = session.scalars(campaigns_q).all()
-    activities = session.scalars(activities_q).all()
-    targets = session.scalars(targets_q).all()
+    sales = session.scalars(
+        select(Sales).where(Sales.date >= start_date, Sales.date <= end_date)
+    ).all()
+    activities = session.scalars(
+        select(Activity).where(
+            Activity.report_date >= start_date,
+            Activity.report_date <= end_date,
+        )
+    ).all()
+    targets = session.scalars(
+        select(Target).where(
+            Target.period_start <= end_date,
+            Target.period_end >= start_date,
+        )
+    ).all()
 
-    sales_df = pd.DataFrame([{"date":x.date,"owner":x.owner,"region":x.region,"product":x.product,"channel":x.channel,"customer":x.customer,"deal_id":x.deal_id,"status":x.status,"revenue":x.revenue} for x in sales])
-    leads_df = pd.DataFrame([{"created_at":x.created_at,"owner":x.owner,"source":x.source,"region":x.region,"status":x.status,"lead_id":x.lead_id} for x in leads])
-    campaigns_df = pd.DataFrame([{"date":x.date,"campaign":x.campaign,"channel":x.channel,"spend":x.spend,"impressions":x.impressions,"clicks":x.clicks,"leads":x.leads,"conversions":x.conversions,"attributed_revenue":x.attributed_revenue} for x in campaigns])
-    activities_df = pd.DataFrame([{"report_date":x.report_date,"owner":x.owner,"calls":x.calls,"meetings":x.meetings,"followups":x.followups,"proposals":x.proposals,"tasks_completed":x.tasks_completed,"tasks_pending":x.tasks_pending,"notes":x.notes} for x in activities])
-    targets_df = pd.DataFrame([{"owner":x.owner,"metric":x.metric,"target":x.target,"period_start":x.period_start,"period_end":x.period_end} for x in targets])
+    sales_df, activities_df, targets_df = sales_frames_from_records(
+        sales, activities, targets
+    )
 
-    render_html_fragment("page_context.html", start_date=f"{start_date:%d %b %Y}", end_date=f"{end_date:%d %b %Y}")
+    render_html_fragment(
+        "page_context.html",
+        start_date=f"{start_date:%d %b %Y}",
+        end_date=f"{end_date:%d %b %Y}",
+    )
     st.title(page)
-    st.caption("Sales, marketing and operational performance · Signed in as Admin")
+    st.caption("Sales CRM · Customer relationships, opportunities and sales execution")
 
     report_export_kind = None
     if page == "Reports":
         report_export_kind = st.selectbox(
-            "Dataset to export",
-            ["Sales", "Leads", "Campaigns", "Daily Activities", "Targets"],
+            "Select Report",
+            ["Sales Opportunities", "Sales Activities", "Sales Targets"],
             key="report_export_dataset",
         )
 
     raw_frames = {
         "sales": sales_df,
-        "leads": leads_df,
-        "campaigns": campaigns_df,
         "activities": activities_df,
         "targets": targets_df,
     }
+
     if page != "Data Management":
         if page == "Reports":
             filter_context = f"Reports_{report_export_kind}"
             filter_specs = FILTERS_BY_REPORT_DATASET[report_export_kind]
         else:
-            filter_context = page.replace(" ", "_").replace("&", "and")
+            filter_context = page.replace(" ", "_")
             filter_specs = FILTERS_BY_PAGE.get(page, [])
 
         active_filters = render_filter_toolbar(
@@ -340,254 +489,514 @@ with get_session() as session:
         )
         filtered_frames = filter_frames(raw_frames, filter_specs, active_filters)
         sales_df = filtered_frames["sales"]
-        leads_df = filtered_frames["leads"]
-        campaigns_df = filtered_frames["campaigns"]
         activities_df = filtered_frames["activities"]
         targets_df = filtered_frames["targets"]
 
         if page == "Reports":
-            report_sheets = {report_export_kind: {
-                "Sales": sales_df,
-                "Leads": leads_df,
-                "Campaigns": campaigns_df,
-                "Daily Activities": activities_df,
-                "Targets": targets_df,
-            }[report_export_kind]}
+            report_sheets = {
+                report_export_kind: {
+                    "Sales Opportunities": sales_df,
+                    "Sales Activities": activities_df,
+                    "Sales Targets": targets_df,
+                }[report_export_kind]
+            }
         else:
             report_sheets = {
-                "Executive Overview": {
-                    "Sales": sales_df, "Leads": leads_df, "Campaigns": campaigns_df,
-                    "Activities": activities_df, "Targets": targets_df,
+                "Sales Overview": {
+                    "Opportunities": sales_df,
+                    "Activities": activities_df,
+                    "Targets": targets_df,
                 },
-                "Sales Analytics": {"Sales": sales_df},
-                "Lead Management": {"Leads": leads_df},
-                "Marketing Analytics": {"Campaigns": campaigns_df},
-                "Campaign Analysis": {"Campaigns": campaigns_df},
-                "Customer & Revenue": {"Sales": sales_df},
-                "Targets": {"Targets": targets_df, "Sales": sales_df, "Leads": leads_df},
-                "Daily Execution": {"Activities": activities_df},
+                "Opportunity Pipeline": {"Opportunities": sales_df},
+                "Customer Accounts": {"Customer Accounts": sales_df},
+                "Sales Performance": {"Sales Performance": sales_df},
+                "Sales Activities": {"Sales Activities": activities_df},
+                "Sales Targets": {"Sales Targets": targets_df},
             }.get(page, {})
+
         excel_data = build_excel_workbook(report_sheets) if report_sheets else None
         export_columns = st.columns([5.2, 1.15])
         with export_columns[1]:
             st.download_button(
                 "📊 Excel",
                 data=excel_data or b"",
-                file_name=f"RevenueOS_{page.lower().replace(' ', '_').replace('&', 'and')}_{start_date}_{end_date}.xlsx",
+                file_name=(
+                    f"RevenueOS_{page.lower().replace(' ', '_')}_"
+                    f"{start_date}_{end_date}.xlsx"
+                ),
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 disabled=excel_data is None,
                 use_container_width=True,
             )
-        row_counts = [len(frame) for frame in filtered_frames.values()]
         st.caption(
-            f"Applied filters · Sales {len(sales_df):,} · Leads {len(leads_df):,} · "
-            f"Campaigns {len(campaigns_df):,} · Activities {len(activities_df):,} · Targets {len(targets_df):,}"
+            f"Filtered records · Opportunities {len(sales_df):,} · "
+            f"Activities {len(activities_df):,} · Targets {len(targets_df):,}"
         )
     else:
-        st.info("Use the upload tools below to add or validate records. Report filters are available on the analytics pages.")
+        st.info(
+            "Import your sales CRM opportunities and targets here. "
+            "Sales activities can be entered in the Sales Activities page."
+        )
 
-    if page == "Executive Overview":
-        revenue = sales_df.loc[sales_df.status.str.lower().isin(["won","closed won","closed-won"]), "revenue"].sum() if not sales_df.empty else 0
-        deals = int(sales_df.status.str.lower().isin(["won","closed won","closed-won"]).sum()) if not sales_df.empty else 0
-        lead_count = len(leads_df)
-        qualified = int(leads_df.status.str.lower().isin(["qualified","proposal","negotiation","won","converted"]).sum()) if not leads_df.empty else 0
-        spend = campaigns_df.spend.sum() if not campaigns_df.empty else 0
-        customers = sales_df.loc[sales_df.status.str.lower().isin(["won","closed won","closed-won"]), "customer"].nunique() if not sales_df.empty else 0
-        target_revenue = targets_df.loc[targets_df.metric.str.lower().eq("revenue"), "target"].sum() if not targets_df.empty else 0
-        cac = safe_div(spend, customers)
-        romi = safe_div((campaigns_df.attributed_revenue.sum() - spend), spend) * 100 if not campaigns_df.empty else 0
-        c1,c2,c3,c4 = st.columns(4)
-        c1.metric("Closed revenue", money(revenue))
-        c2.metric("Closed deals", f"{deals:,}")
-        c3.metric("Leads generated", f"{lead_count:,}")
-        c4.metric("Qualified leads", f"{qualified:,}")
-        c5,c6,c7,c8 = st.columns(4)
-        c5.metric("Customers acquired", f"{customers:,}")
-        c6.metric("Marketing spend", money(spend))
-        c7.metric("CAC", money(cac) if customers else "—")
-        c8.metric("Marketing ROMI", f"{romi:.1f}%" if spend else "—")
-        st.subheader("Performance snapshot")
-        left,right = st.columns(2)
+    if page == "Sales Overview":
+        won = sales_df[sales_df.opportunity_outcome == "Won"] if not sales_df.empty else sales_df
+        lost = sales_df[sales_df.opportunity_outcome == "Lost"] if not sales_df.empty else sales_df
+        open_deals = sales_df[sales_df.opportunity_outcome == "Open"] if not sales_df.empty else sales_df
+        closed_count = len(won) + len(lost)
+        win_rate = safe_div(len(won), closed_count) * 100
+        customers_count = sales_df.customer.replace("", pd.NA).nunique() if not sales_df.empty else 0
+        open_value = float(open_deals.revenue.sum()) if not open_deals.empty else 0.0
+        closed_revenue = float(won.revenue.sum()) if not won.empty else 0.0
+
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Closed-Won Revenue", money(closed_revenue))
+        k2.metric("Open Pipeline Value", money(open_value))
+        k3.metric("Open Opportunities", f"{len(open_deals):,}")
+        k4.metric("Win Rate", f"{win_rate:.1f}%" if closed_count else "—")
+
+        k5, k6, k7, k8 = st.columns(4)
+        k5.metric("Won Deals", f"{len(won):,}")
+        k6.metric("Lost Deals", f"{len(lost):,}")
+        k7.metric("Customer Accounts", f"{customers_count:,}")
+        k8.metric("Total Opportunities", f"{len(sales_df):,}")
+
+        st.subheader("Sales Overview")
+        left, right = st.columns(2)
         with left:
-            if not sales_df.empty:
-                daily = sales_df[sales_df.status.str.lower().isin(["won","closed won","closed-won"])].groupby("date",as_index=False).revenue.sum()
-                st.plotly_chart(px.line(daily,x="date",y="revenue",markers=True,title="Closed revenue trend"),use_container_width=True)
-            else: st.info("Upload sales records to see revenue trends.")
+            if not won.empty:
+                revenue_trend = (
+                    won.groupby("date", as_index=False)
+                    .revenue.sum()
+                    .sort_values("date")
+                )
+                st.plotly_chart(
+                    px.line(
+                        revenue_trend,
+                        x="date",
+                        y="revenue",
+                        markers=True,
+                        title="Closed-Won Revenue Trend",
+                    ),
+                    use_container_width=True,
+                )
+            else:
+                st.info("Closed-won sales will appear here when CRM records are imported.")
         with right:
-            if not leads_df.empty:
-                funnel = leads_df.status.fillna("Unknown").value_counts().rename_axis("stage").reset_index(name="leads")
-                st.plotly_chart(px.funnel(funnel,x="leads",y="stage",title="Lead stage distribution"),use_container_width=True)
-            else: st.info("Upload lead records to see the funnel.")
-        st.subheader("Target attainment")
-        if target_revenue:
-            st.progress(min(float(revenue/target_revenue),1.0), text=f"Revenue target: {money(revenue)} / {money(target_revenue)} ({revenue/target_revenue:.1%})")
-        else: st.info("Add a Revenue target in Target Management to show attainment.")
-        st.subheader("Data quality")
-        st.write(f"Sales rows: {len(sales_df):,} · Lead rows: {len(leads_df):,} · Campaign rows: {len(campaigns_df):,}")
+            if not sales_df.empty:
+                stage_summary = (
+                    sales_df.groupby("status", dropna=False)
+                    .agg(opportunities=("deal_id", "count"), value=("revenue", "sum"))
+                    .reset_index()
+                    .sort_values("value", ascending=False)
+                )
+                stage_summary["status"] = stage_summary.status.replace("", "Unspecified")
+                st.plotly_chart(
+                    px.bar(
+                        stage_summary,
+                        x="status",
+                        y="value",
+                        title="Pipeline Value by Opportunity Stage",
+                        labels={"status": "CRM Stage", "value": "Opportunity Value"},
+                    ),
+                    use_container_width=True,
+                )
+            else:
+                st.info("Import opportunities to see the pipeline by stage.")
 
-    elif page == "Sales Analytics":
-        st.subheader("Sales performance")
-        if sales_df.empty: st.info("No sales data for this period. Upload a sales CSV/XLSX from Data Management.")
-        else:
-            view = sales_df.copy()
-            won = view[view.status.str.lower().isin(["won","closed won","closed-won"])]
-            a,b,c,d = st.columns(4)
-            a.metric("Revenue", money(won.revenue.sum()))
-            b.metric("Won deals", f"{len(won):,}")
-            c.metric("Average deal size", money(won.revenue.mean()) if len(won) else "—")
-            d.metric("Win rate", f"{safe_div(len(won),len(view)):.1%}" if len(view) else "—")
-            l,r = st.columns(2)
-            with l:
-                by_owner = won.groupby("owner",as_index=False).revenue.sum().sort_values("revenue",ascending=False)
-                st.plotly_chart(px.bar(by_owner,x="owner",y="revenue",title="Closed revenue by salesperson"),use_container_width=True)
-            with r:
-                by_region = won.groupby("region",as_index=False).revenue.sum().sort_values("revenue",ascending=False)
-                st.plotly_chart(px.bar(by_region,x="region",y="revenue",title="Closed revenue by region"),use_container_width=True)
-            st.dataframe(view.sort_values("date",ascending=False),use_container_width=True,hide_index=True)
-
-    elif page == "Lead Management":
-        st.subheader("Lead funnel and pipeline")
-        if leads_df.empty: st.info("No lead data available for this period.")
-        else:
-            a,b,c = st.columns(3)
-            a.metric("Total leads",len(leads_df))
-            q = leads_df.status.str.lower().isin(["qualified","proposal","negotiation","won","converted"]).sum()
-            b.metric("Qualified leads",int(q))
-            cv = leads_df.status.str.lower().isin(["won","converted"]).sum()
-            c.metric("Lead conversion",f"{safe_div(cv,len(leads_df)):.1%}")
-            l,r=st.columns(2)
-            with l: st.plotly_chart(px.funnel(leads_df.status.fillna("Unknown").value_counts().rename_axis("stage").reset_index(name="count"),x="count",y="stage",title="Lead funnel"),use_container_width=True)
-            with r: st.plotly_chart(px.bar(leads_df.groupby("source",as_index=False).size(),x="source",y="size",title="Leads by source"),use_container_width=True)
-            st.dataframe(leads_df.sort_values("created_at",ascending=False),use_container_width=True,hide_index=True)
-
-    elif page in ["Marketing Analytics","Campaign Analysis"]:
-        st.subheader("Marketing performance")
-        if campaigns_df.empty: st.info("No campaign data available. Upload campaign data from Data Management.")
-        else:
-            spend=campaigns_df.spend.sum(); clicks=campaigns_df.clicks.sum(); impr=campaigns_df.impressions.sum(); m_leads=campaigns_df.leads.sum(); attributed=campaigns_df.attributed_revenue.sum()
-            a,b,c,d,e=st.columns(5)
-            a.metric("Spend",money(spend)); b.metric("Impressions",f"{impr:,.0f}"); c.metric("CTR",f"{safe_div(clicks,impr):.2%}"); d.metric("CPL",money(safe_div(spend,m_leads)) if m_leads else "—"); e.metric("Attributed revenue",money(attributed))
-            campaigns_df["ROMI %"] = campaigns_df.apply(lambda x: safe_div(x.attributed_revenue-x.spend,x.spend)*100,axis=1)
-            l,r=st.columns(2)
-            with l: st.plotly_chart(px.bar(campaigns_df.groupby("channel",as_index=False).agg(spend=("spend","sum"),revenue=("attributed_revenue","sum")),x="channel",y=["spend","revenue"],barmode="group",title="Spend vs attributed revenue by channel"),use_container_width=True)
-            with r: st.plotly_chart(px.bar(campaigns_df.groupby("campaign",as_index=False).spend.sum().sort_values("spend",ascending=False),x="campaign",y="spend",title="Campaign spend"),use_container_width=True)
-            st.dataframe(campaigns_df.sort_values("ROMI %",ascending=False),use_container_width=True,hide_index=True)
-
-    elif page == "Customer & Revenue":
-        st.subheader("Customer and revenue analysis")
-        if sales_df.empty: st.info("Upload sales data to enable customer analytics.")
-        else:
-            won=sales_df[sales_df.status.str.lower().isin(["won","closed won","closed-won"])]
-            customers=won.groupby("customer",as_index=False).agg(revenue=("revenue","sum"),orders=("deal_id","nunique"))
-            customers["segment"]=customers.orders.apply(lambda n:"Repeat" if n>1 else "One-time")
-            a,b,c=st.columns(3); a.metric("Unique customers",customers.customer.nunique()); b.metric("Repeat customers",int((customers.segment=="Repeat").sum())); c.metric("Revenue",money(won.revenue.sum()))
-            l,r=st.columns(2)
-            with l: st.plotly_chart(px.bar(customers.sort_values("revenue",ascending=False).head(15),x="customer",y="revenue",title="Top customers by revenue"),use_container_width=True)
-            with r: st.plotly_chart(px.pie(customers,names="segment",values="revenue",title="Revenue by customer type"),use_container_width=True)
-            st.dataframe(customers.sort_values("revenue",ascending=False),use_container_width=True,hide_index=True)
-
-    elif page == "Targets":
-        st.subheader("Target achievement")
-        if targets_df.empty:
-            st.info("No targets configured. Add targets in Data Management.")
-        else:
-            won_sales = sales_df[sales_df.status.str.lower().isin(["won", "closed won", "closed-won"])] if not sales_df.empty else sales_df
-
-            def target_actual(target_row):
-                owner = str(target_row["owner"]).strip()
-                metric = str(target_row["metric"]).strip().lower()
-                if metric == "revenue":
-                    data = won_sales[won_sales.owner.astype(str) == owner]
-                    return float(data.revenue.sum()) if not data.empty else 0.0
-                if metric == "deals":
-                    data = won_sales[won_sales.owner.astype(str) == owner]
-                    return int(len(data))
-                if metric == "leads":
-                    data = leads_df[leads_df.owner.astype(str) == owner]
-                    return int(len(data))
-                return 0.0
-
-            targets_df["actual"] = targets_df.apply(target_actual, axis=1)
-            targets_df["achievement_pct"] = targets_df.apply(lambda row: safe_div(row.actual, row.target) * 100, axis=1)
-            targets_df["gap"] = targets_df.target - targets_df.actual
-            st.dataframe(targets_df, use_container_width=True, hide_index=True)
+        st.subheader("Salesperson Performance")
+        if not sales_df.empty:
+            rep_summary = (
+                sales_df.groupby("employee_name", dropna=False)
+                .agg(
+                    opportunities=("deal_id", "count"),
+                    won_revenue=("revenue", lambda values: float(
+                        values[sales_df.loc[values.index, "opportunity_outcome"] == "Won"].sum()
+                    )),
+                )
+                .reset_index()
+                .sort_values("won_revenue", ascending=False)
+            )
             st.plotly_chart(
-                px.bar(targets_df, x="owner", y="achievement_pct", color="metric", barmode="group", title="Achievement by owner and metric"),
+                px.bar(
+                    rep_summary.head(12),
+                    x="employee_name",
+                    y="won_revenue",
+                    title="Closed-Won Revenue by Salesperson",
+                    labels={"employee_name": "Salesperson", "won_revenue": "Closed-Won Revenue"},
+                ),
                 use_container_width=True,
             )
 
-    elif page == "Daily Execution":
-        st.subheader("Daily activity reporting")
-        with st.form("daily_activity"):
-            d1,d2=st.columns(2)
-            report_date=d1.date_input("Report date",today)
-            owner=d2.text_input("Employee username",value=user["username"])
-            x1,x2,x3=st.columns(3)
-            calls=x1.number_input("Calls completed",min_value=0,step=1)
-            meetings=x2.number_input("Meetings completed",min_value=0,step=1)
-            followups=x3.number_input("Follow-ups completed",min_value=0,step=1)
-            x4,x5,x6=st.columns(3)
-            proposals=x4.number_input("Proposals sent",min_value=0,step=1)
-            tasks_completed=x5.number_input("Tasks completed",min_value=0,step=1)
-            tasks_pending=x6.number_input("Tasks pending",min_value=0,step=1)
-            notes=st.text_area("Challenges and next actions")
-            submitted=st.form_submit_button("Submit daily report",type="primary")
+        target_revenue = (
+            targets_df.loc[targets_df.metric.str.casefold().eq("revenue"), "target"].sum()
+            if not targets_df.empty else 0
+        )
+        if target_revenue:
+            attainment = safe_div(closed_revenue, target_revenue)
+            st.progress(
+                min(float(attainment), 1.0),
+                text=(
+                    f"Revenue target attainment: {money(closed_revenue)} / "
+                    f"{money(target_revenue)} ({attainment:.1%})"
+                ),
+            )
+
+    elif page == "Opportunity Pipeline":
+        st.subheader("Opportunity Pipeline")
+        won = sales_df[sales_df.opportunity_outcome == "Won"] if not sales_df.empty else sales_df
+        lost = sales_df[sales_df.opportunity_outcome == "Lost"] if not sales_df.empty else sales_df
+        open_deals = sales_df[sales_df.opportunity_outcome == "Open"] if not sales_df.empty else sales_df
+        a, b, c, d = st.columns(4)
+        a.metric("Open Pipeline", money(open_deals.revenue.sum()) if not open_deals.empty else money(0))
+        b.metric("Open Deals", f"{len(open_deals):,}")
+        c.metric("Closed Won", f"{len(won):,}")
+        d.metric("Closed Lost", f"{len(lost):,}")
+
+        if sales_df.empty:
+            st.info("No opportunities match the selected filters.")
+        else:
+            left, right = st.columns(2)
+            with left:
+                stages = sales_df.groupby("status", dropna=False).size().reset_index(name="deals")
+                stages["status"] = stages.status.replace("", "Unspecified")
+                st.plotly_chart(
+                    px.funnel(stages, x="deals", y="status", title="Opportunities by CRM Stage"),
+                    use_container_width=True,
+                )
+            with right:
+                stage_value = (
+                    sales_df.groupby("status", dropna=False).revenue.sum()
+                    .reset_index().sort_values("revenue", ascending=False)
+                )
+                stage_value["status"] = stage_value.status.replace("", "Unspecified")
+                st.plotly_chart(
+                    px.bar(
+                        stage_value, x="status", y="revenue",
+                        title="Opportunity Value by Stage",
+                        labels={"status": "CRM Stage", "revenue": "Opportunity Value"},
+                    ),
+                    use_container_width=True,
+                )
+
+            display_columns = [
+                "date", "deal_id", "customer", "employee_name", "employee_code",
+                "division", "zone", "state", "city", "client_type", "sub_type",
+                "product", "status", "revenue",
+            ]
+            st.dataframe(
+                sales_df[display_columns].sort_values("date", ascending=False),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+    elif page == "Customer Accounts":
+        st.subheader("Customer Account Portfolio")
+        if sales_df.empty:
+            st.info("No customer records match the selected filters.")
+        else:
+            accounts = sales_df.copy()
+            accounts["customer"] = accounts.customer.astype("string").fillna("").str.strip()
+            accounts.loc[accounts.customer.eq(""), "customer"] = "Unassigned Customer"
+            accounts["closed_won_revenue"] = accounts.revenue.where(
+                accounts.opportunity_outcome == "Won", 0
+            )
+            accounts["open_pipeline"] = accounts.revenue.where(
+                accounts.opportunity_outcome == "Open", 0
+            )
+            accounts["won_deals"] = (accounts.opportunity_outcome == "Won").astype(int)
+            customers = (
+                accounts.groupby("customer", as_index=False)
+                .agg(
+                    opportunities=("deal_id", "count"),
+                    won_deals=("won_deals", "sum"),
+                    closed_won_revenue=("closed_won_revenue", "sum"),
+                    open_pipeline=("open_pipeline", "sum"),
+                    last_sales_date=("date", "max"),
+                    salespeople=("employee_name", lambda values: ", ".join(
+                        sorted({str(value).strip() for value in values if str(value).strip()})
+                    )),
+                    division=("division", "first"),
+                    zone=("zone", "first"),
+                    state=("state", "first"),
+                    city=("city", "first"),
+                    client_type=("client_type", "first"),
+                    sub_type=("sub_type", "first"),
+                )
+                .sort_values("closed_won_revenue", ascending=False)
+            )
+            a, b, c = st.columns(3)
+            a.metric("Customer Accounts", f"{customers.customer.nunique():,}")
+            b.metric("Closed-Won Revenue", money(customers.closed_won_revenue.sum()))
+            c.metric("Open Customer Pipeline", money(customers.open_pipeline.sum()))
+            st.plotly_chart(
+                px.bar(
+                    customers.head(15).sort_values("closed_won_revenue"),
+                    x="closed_won_revenue",
+                    y="customer",
+                    orientation="h",
+                    title="Top Customer Accounts by Closed-Won Revenue",
+                    labels={"customer": "Customer", "closed_won_revenue": "Closed-Won Revenue"},
+                ),
+                use_container_width=True,
+            )
+            st.dataframe(customers, use_container_width=True, hide_index=True)
+
+    elif page == "Sales Performance":
+        st.subheader("Salesperson Performance")
+        if sales_df.empty:
+            st.info("No sales records match the selected filters.")
+        else:
+            score = sales_df.copy()
+            score["won_revenue"] = score.revenue.where(score.opportunity_outcome == "Won", 0)
+            score["open_pipeline"] = score.revenue.where(score.opportunity_outcome == "Open", 0)
+            score["won_count"] = (score.opportunity_outcome == "Won").astype(int)
+            score["lost_count"] = (score.opportunity_outcome == "Lost").astype(int)
+            reps = (
+                score.groupby("employee_name", as_index=False)
+                .agg(
+                    opportunities=("deal_id", "count"),
+                    won_deals=("won_count", "sum"),
+                    lost_deals=("lost_count", "sum"),
+                    closed_won_revenue=("won_revenue", "sum"),
+                    open_pipeline=("open_pipeline", "sum"),
+                    employee_code=("employee_code", "first"),
+                    designation=("employee_designation", "first"),
+                    division=("division", "first"),
+                    zone=("zone", "first"),
+                )
+            )
+            reps["win_rate_pct"] = reps.apply(
+                lambda row: safe_div(row.won_deals, row.won_deals + row.lost_deals) * 100,
+                axis=1,
+            )
+            reps = reps.sort_values("closed_won_revenue", ascending=False)
+            a, b, c, d = st.columns(4)
+            a.metric("Salespeople", f"{reps.employee_name.nunique():,}")
+            a2 = int(reps.won_deals.sum())
+            b.metric("Won Deals", f"{a2:,}")
+            c.metric("Closed-Won Revenue", money(reps.closed_won_revenue.sum()))
+            d.metric("Open Pipeline", money(reps.open_pipeline.sum()))
+            left, right = st.columns(2)
+            with left:
+                st.plotly_chart(
+                    px.bar(
+                        reps.head(15),
+                        x="employee_name",
+                        y="closed_won_revenue",
+                        title="Closed-Won Revenue by Salesperson",
+                        labels={"employee_name": "Salesperson", "closed_won_revenue": "Revenue"},
+                    ),
+                    use_container_width=True,
+                )
+            with right:
+                st.plotly_chart(
+                    px.bar(
+                        reps.sort_values("win_rate_pct", ascending=False).head(15),
+                        x="employee_name",
+                        y="win_rate_pct",
+                        title="Win Rate by Salesperson",
+                        labels={"employee_name": "Salesperson", "win_rate_pct": "Win Rate (%)"},
+                    ),
+                    use_container_width=True,
+                )
+            st.dataframe(reps, use_container_width=True, hide_index=True)
+
+    elif page == "Sales Activities":
+        st.subheader("Sales Activity Reporting")
+        rep_options = sorted(
+            set(sales_df.employee_name.dropna().astype(str).str.strip())
+            if not sales_df.empty else set()
+        )
+        rep_options = [name for name in rep_options if name]
+        default_rep = user["username"]
+        if default_rep not in rep_options:
+            rep_options.insert(0, default_rep)
+
+        with st.form("daily_sales_activity"):
+            left, right = st.columns(2)
+            report_date = left.date_input("Activity Date", today)
+            owner = right.selectbox(
+                "Salesperson",
+                rep_options or [default_rep],
+                index=rep_options.index(default_rep) if default_rep in rep_options else 0,
+            )
+            x1, x2, x3 = st.columns(3)
+            calls = x1.number_input("Calls Completed", min_value=0, step=1)
+            meetings = x2.number_input("Meetings Completed", min_value=0, step=1)
+            followups = x3.number_input("Follow-ups Completed", min_value=0, step=1)
+            x4, x5, x6 = st.columns(3)
+            proposals = x4.number_input("Proposals Sent", min_value=0, step=1)
+            tasks_completed = x5.number_input("Tasks Completed", min_value=0, step=1)
+            tasks_pending = x6.number_input("Tasks Pending", min_value=0, step=1)
+            notes = st.text_area("Customer discussions, commitments and next actions")
+            submitted = st.form_submit_button("Save Sales Activity", type="primary")
             if submitted:
-                session.add(Activity(report_date=report_date,owner=owner,calls=int(calls),meetings=int(meetings),followups=int(followups),proposals=int(proposals),tasks_completed=int(tasks_completed),tasks_pending=int(tasks_pending),notes=notes))
+                session.add(Activity(
+                    report_date=report_date,
+                    owner=owner,
+                    calls=int(calls),
+                    meetings=int(meetings),
+                    followups=int(followups),
+                    proposals=int(proposals),
+                    tasks_completed=int(tasks_completed),
+                    tasks_pending=int(tasks_pending),
+                    notes=notes,
+                ))
                 session.commit()
-                st.success("Daily report saved.")
+                st.success("Sales activity saved.")
+                st.rerun()
+
         if not activities_df.empty:
-            st.subheader("Submitted activity")
-            st.dataframe(activities_df.sort_values("report_date",ascending=False),use_container_width=True,hide_index=True)
+            a, b, c, d = st.columns(4)
+            a.metric("Calls", f"{int(activities_df.calls.sum()):,}")
+            b.metric("Meetings", f"{int(activities_df.meetings.sum()):,}")
+            c.metric("Follow-ups", f"{int(activities_df.followups.sum()):,}")
+            d.metric("Proposals", f"{int(activities_df.proposals.sum()):,}")
+            st.subheader("Sales Team Activity Log")
+            st.dataframe(
+                activities_df.sort_values("report_date", ascending=False),
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No activity records for this period. Add the first sales activity above.")
+
+    elif page == "Sales Targets":
+        st.subheader("Sales Targets and Achievement")
+        supported_metrics = {
+            "revenue", "deals", "opportunities", "calls", "meetings",
+            "followups", "proposals", "tasks_completed", "tasks_pending",
+        }
+        if not targets_df.empty:
+            ignored = targets_df.loc[
+                ~targets_df.metric.astype(str).str.casefold().isin(supported_metrics)
+            ]
+            targets_view = targets_df.loc[
+                targets_df.metric.astype(str).str.casefold().isin(supported_metrics)
+            ].copy()
+        else:
+            ignored = targets_df
+            targets_view = targets_df
+
+        if targets_view.empty:
+            st.info(
+                "No supported sales targets configured. Supported metrics: Revenue, Deals, "
+                "Opportunities, Calls, Meetings, Follow-ups, Proposals and Tasks."
+            )
+        else:
+            targets_view["actual"] = targets_view.apply(
+                lambda row: target_actual(row, sales_df, activities_df), axis=1
+            )
+            targets_view["achievement_pct"] = targets_view.apply(
+                lambda row: safe_div(row.actual, row.target) * 100, axis=1
+            )
+            targets_view["gap"] = targets_view.target - targets_view.actual
+            a, b, c = st.columns(3)
+            a.metric("Target Records", f"{len(targets_view):,}")
+            b.metric("Targets Achieved", f"{int((targets_view.achievement_pct >= 100).sum()):,}")
+            c.metric(
+                "Average Achievement",
+                f"{targets_view.achievement_pct.mean():.1f}%",
+            )
+            st.dataframe(targets_view, use_container_width=True, hide_index=True)
+            st.plotly_chart(
+                px.bar(
+                    targets_view,
+                    x="owner",
+                    y="achievement_pct",
+                    color="metric",
+                    barmode="group",
+                    title="Sales Target Achievement by Employee",
+                    labels={"owner": "Employee", "achievement_pct": "Achievement (%)"},
+                ),
+                use_container_width=True,
+            )
+        if not ignored.empty:
+            st.warning(
+                "Some target records use metrics not supported by the sales CRM view. "
+                "Update those metric names to a supported sales or activity metric."
+            )
 
     elif page == "Reports":
-        st.subheader("Report center")
-        st.write("Download the currently filtered records for the selected reporting period.")
-        mapping={"Sales":sales_df,"Leads":leads_df,"Campaigns":campaigns_df,"Daily Activities":activities_df,"Targets":targets_df}
-        df=mapping[report_export_kind]
-        st.dataframe(df,use_container_width=True,hide_index=True)
-        st.download_button("Download CSV",df.to_csv(index=False).encode("utf-8"),file_name=f"{report_export_kind.lower().replace(' ','_')}_{start_date}_{end_date}.csv",mime="text/csv",disabled=df.empty)
+        st.subheader("Sales CRM Report Center")
+        report_frames = {
+            "Sales Opportunities": sales_df,
+            "Sales Activities": activities_df,
+            "Sales Targets": targets_df,
+        }
+        selected_report = report_frames[report_export_kind]
+        st.dataframe(selected_report, use_container_width=True, hide_index=True)
+        st.download_button(
+            "Download CSV",
+            selected_report.to_csv(index=False).encode("utf-8"),
+            file_name=(
+                f"{report_export_kind.lower().replace(' ', '_')}_"
+                f"{start_date}_{end_date}.csv"
+            ),
+            mime="text/csv",
+            disabled=selected_report.empty,
+        )
 
     elif page == "Data Management":
-        st.subheader("Upload and manage data")
-        st.warning("Use the provided templates. Uploads are appended after validation; duplicate business IDs are rejected. Back up your database before bulk imports.")
-        dataset=st.selectbox("Dataset",["Sales","Leads","Campaigns","Targets"])
-        uploaded=st.file_uploader("Upload CSV or Excel",type=["csv","xlsx"])
-        templates={
-            "Sales":["date","deal_id","owner","region","product","channel","customer","status","revenue"],
-            "Leads":["created_at","lead_id","owner","source","region","status"],
-            "Campaigns":["date","campaign","channel","spend","impressions","clicks","leads","conversions","attributed_revenue"],
-            "Targets":["owner","metric","target","period_start","period_end"],
+        st.subheader("Sales CRM Data Management")
+        st.caption(
+            "Import opportunities and sales targets. Division, geography, employee and client "
+            "dimensions are optional columns and will populate the filter dropdowns when supplied."
+        )
+        dataset = st.selectbox("Select Data Type", ["Sales Opportunities", "Sales Targets"])
+        dataset_key = "Sales" if dataset == "Sales Opportunities" else "Targets"
+        uploaded = st.file_uploader("Upload CSV or Excel", type=["csv", "xlsx"])
+        templates = {
+            "Sales": [
+                "date", "deal_id", "owner", "employee_name", "employee_code",
+                "employee_designation", "division", "zone", "state", "city",
+                "region", "client_type", "sub_type", "customer", "product",
+                "channel", "status", "revenue",
+            ],
+            "Targets": ["owner", "metric", "target", "period_start", "period_end"],
         }
-        st.caption("Required columns: "+", ".join(templates[dataset]))
+        st.caption("Required columns: " + ", ".join(
+            ["date", "deal_id", "owner", "status", "revenue"]
+            if dataset_key == "Sales"
+            else templates["Targets"]
+        ))
+        st.caption("Download a matching import template below before preparing your CRM export.")
+
         if uploaded:
             try:
-                raw=read_upload(uploaded)
-                st.write("File preview")
-                st.dataframe(raw.head(10),use_container_width=True)
-                normalized=normalize_columns(raw, dataset)
-                clean,errors=validate_frame(dataset,normalized)
+                raw = read_upload(uploaded)
+                st.write("File Preview")
+                st.dataframe(raw.head(10), use_container_width=True)
+                normalized = normalize_columns(raw, dataset_key)
+                clean, errors = validate_frame(dataset_key, normalized)
                 if errors:
                     st.error("Validation issues:")
-                    for error in errors: st.write("• "+error)
+                    for error in errors:
+                        st.write("• " + error)
                 else:
-                    st.success(f"{len(clean)} valid rows ready to import.")
-                    if st.button("Import validated records",type="primary"):
-                        count=import_records(session,dataset,clean)
+                    st.success(f"{len(clean):,} valid rows ready to import.")
+                    if st.button("Import CRM Records", type="primary"):
+                        count = import_records(session, dataset_key, clean)
                         session.commit()
-                        st.success(f"Imported {count} records.")
+                        st.success(f"Imported {count:,} records.")
                         st.rerun()
             except Exception as exc:
                 st.error(f"Could not read file: {exc}")
+
         st.divider()
-        st.subheader("Data templates")
-        for name, cols in templates.items():
-            sample=pd.DataFrame(columns=cols)
-            st.download_button(f"Download {name} template",sample.to_csv(index=False).encode(),file_name=f"{name.lower()}_template.csv",mime="text/csv")
+        st.subheader("Download CRM Templates")
+        for name, columns in templates.items():
+            template = pd.DataFrame(columns=columns)
+            st.download_button(
+                f"Download {name} Template",
+                template.to_csv(index=False).encode("utf-8"),
+                file_name=f"{name.lower()}_crm_template.csv",
+                mime="text/csv",
+            )
 
 st.sidebar.divider()
 if st.sidebar.button("Sign out", use_container_width=True):
     st.session_state.clear()
     st.rerun()
 st.sidebar.button("📥 Import File", use_container_width=True, on_click=open_import_page)
-st.sidebar.caption("RevenueOS · Internal business reporting")
+st.sidebar.caption("RevenueOS · Sales CRM")
