@@ -10,6 +10,7 @@ from database.db import init_db, get_session, Sales, Lead, Campaign, Activity, T
 from utils.auth import verify_password
 from utils.data import read_upload, normalize_columns, validate_frame, import_records
 from utils.metrics import safe_div, money
+from utils.reporting import apply_column_filter, build_excel_workbook
 
 from pathlib import Path
 
@@ -94,6 +95,165 @@ pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing 
 def open_import_page():
     st.session_state["workspace_page"] = "Data Management"
 
+
+FILTERS_BY_PAGE = {
+    "Executive Overview": [
+        ("owner", "Employee / owner", (("sales", "owner"), ("leads", "owner"), ("activities", "owner"), ("targets", "owner"))),
+        ("region", "Region", (("sales", "region"), ("leads", "region"))),
+        ("product", "Product", (("sales", "product"),)),
+        ("customer", "Customer", (("sales", "customer"),)),
+        ("sales_status", "Sales status", (("sales", "status"),)),
+        ("lead_source", "Lead source", (("leads", "source"),)),
+        ("lead_status", "Lead status", (("leads", "status"),)),
+        ("campaign", "Campaign", (("campaigns", "campaign"),)),
+        ("marketing_channel", "Marketing channel", (("campaigns", "channel"),)),
+        ("target_metric", "Target metric", (("targets", "metric"),)),
+    ],
+    "Sales Analytics": [
+        ("owner", "Employee / owner", (("sales", "owner"),)),
+        ("region", "Region", (("sales", "region"),)),
+        ("product", "Product", (("sales", "product"),)),
+        ("customer", "Customer", (("sales", "customer"),)),
+        ("sales_status", "Deal status", (("sales", "status"),)),
+        ("sales_channel", "Sales channel", (("sales", "channel"),)),
+    ],
+    "Lead Management": [
+        ("owner", "Employee / owner", (("leads", "owner"),)),
+        ("region", "Region", (("leads", "region"),)),
+        ("lead_source", "Lead source", (("leads", "source"),)),
+        ("lead_status", "Lead status", (("leads", "status"),)),
+    ],
+    "Marketing Analytics": [
+        ("campaign", "Campaign", (("campaigns", "campaign"),)),
+        ("marketing_channel", "Marketing channel", (("campaigns", "channel"),)),
+    ],
+    "Campaign Analysis": [
+        ("campaign", "Campaign", (("campaigns", "campaign"),)),
+        ("marketing_channel", "Marketing channel", (("campaigns", "channel"),)),
+    ],
+    "Customer & Revenue": [
+        ("customer", "Customer", (("sales", "customer"),)),
+        ("owner", "Employee / owner", (("sales", "owner"),)),
+        ("region", "Region", (("sales", "region"),)),
+        ("product", "Product", (("sales", "product"),)),
+        ("sales_channel", "Sales channel", (("sales", "channel"),)),
+    ],
+    "Targets": [
+        ("owner", "Employee / owner", (("targets", "owner"),)),
+        ("target_metric", "Target metric", (("targets", "metric"),)),
+    ],
+    "Daily Execution": [
+        ("owner", "Employee / owner", (("activities", "owner"),)),
+    ],
+}
+
+FILTERS_BY_REPORT_DATASET = {
+    "Sales": FILTERS_BY_PAGE["Sales Analytics"],
+    "Leads": FILTERS_BY_PAGE["Lead Management"],
+    "Campaigns": FILTERS_BY_PAGE["Campaign Analysis"],
+    "Daily Activities": FILTERS_BY_PAGE["Daily Execution"],
+    "Targets": FILTERS_BY_PAGE["Targets"],
+}
+
+
+def filter_options(frames, targets):
+    """Build dropdown options from real, nonblank values in the relevant datasets."""
+    values = set()
+    for frame_name, column in targets:
+        frame = frames.get(frame_name, pd.DataFrame())
+        if column not in frame.columns:
+            continue
+        series = frame[column].dropna().astype(str).str.strip()
+        values.update(value for value in series.tolist() if value and value.lower() != "nan")
+    return ["All", *sorted(values, key=str.casefold)]
+
+
+def filter_frames(frames, specs, selections):
+    """Apply the active report selections to every relevant DataFrame."""
+    filtered = {name: frame.copy() for name, frame in frames.items()}
+    for key, _label, targets in specs:
+        selected = selections.get(key, "All")
+        if selected == "All":
+            continue
+        for frame_name, column in targets:
+            filtered[frame_name] = apply_column_filter(filtered[frame_name], column, selected)
+    return filtered
+
+
+def render_filter_toolbar(context, frames, specs, current_date_range, default_start, today):
+    """Render screenshot-style date and dropdown filters with an explicit View Report action."""
+    state_key = f"active_report_filters_{context}"
+    active_filters = st.session_state.get(state_key, {})
+    selected_values = {}
+    date_range_value = current_date_range
+
+    with st.container(border=True):
+        st.markdown('<div class="report-filter-heading">REPORT FILTERS</div>', unsafe_allow_html=True)
+        st.caption("Choose the fields you want to narrow down, then select View Report.")
+        with st.form(f"report_filter_form_{context}"):
+            controls = [("date", None, None, None)]
+            controls.extend(("select", key, label, targets) for key, label, targets in specs)
+
+            for row_start in range(0, len(controls), 6):
+                row_columns = st.columns(6, gap="medium")
+                for offset, item in enumerate(controls[row_start:row_start + 6]):
+                    kind, key, label, targets = item
+                    with row_columns[offset]:
+                        if kind == "date":
+                            date_range_value = st.date_input(
+                                "Select date range",
+                                value=current_date_range,
+                                key="reporting_date_range_picker",
+                            )
+                        else:
+                            options = filter_options(frames, targets)
+                            widget_key = f"report_filter_{context}_{key}"
+                            if widget_key in st.session_state and st.session_state[widget_key] not in options:
+                                del st.session_state[widget_key]
+                            previous = active_filters.get(key, "All")
+                            if previous not in options:
+                                previous = "All"
+                            selected_values[key] = st.selectbox(
+                                label,
+                                options,
+                                index=options.index(previous),
+                                key=widget_key,
+                                disabled=len(options) == 1,
+                            )
+
+            action_columns = st.columns([1.35, 1.35, 5.3])
+            with action_columns[0]:
+                view_clicked = st.form_submit_button(
+                    "View Report", type="primary", use_container_width=True
+                )
+            with action_columns[1]:
+                reset_clicked = st.form_submit_button(
+                    "Reset Filters", use_container_width=True
+                )
+
+    if view_clicked:
+        if isinstance(date_range_value, (tuple, list)) and len(date_range_value) == 2:
+            new_range = tuple(date_range_value)
+        else:
+            new_range = (date_range_value, date_range_value)
+        if new_range[0] > new_range[1]:
+            st.error("Start date must be on or before end date.")
+            return active_filters
+        st.session_state["report_date_range"] = new_range
+        st.session_state[state_key] = selected_values
+        st.rerun()
+
+    if reset_clicked:
+        st.session_state["report_date_range"] = (default_start, today)
+        st.session_state.pop(state_key, None)
+        st.session_state.pop("reporting_date_range_picker", None)
+        for key, _label, _targets in specs:
+            st.session_state.pop(f"report_filter_{context}_{key}", None)
+        st.rerun()
+
+    return active_filters
+
+
 render_html_fragment("sidebar_brand.html")
 st.sidebar.markdown('<div class="sidebar-section-label">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
 page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed", key="workspace_page")
@@ -104,9 +264,10 @@ st.sidebar.caption("Data is filtered by the selected reporting period.")
 with get_session() as session:
     today = date.today()
     default_start = today.replace(day=1)
-    st.sidebar.subheader("Global filters")
-    date_range = st.sidebar.date_input("Reporting period", value=(default_start, today))
-    if isinstance(date_range, tuple) and len(date_range) == 2:
+    if "report_date_range" not in st.session_state:
+        st.session_state["report_date_range"] = (default_start, today)
+    date_range = st.session_state.get("report_date_range", (default_start, today))
+    if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
         start_date, end_date = date_range
     else:
         start_date, end_date = default_start, today
@@ -134,6 +295,85 @@ with get_session() as session:
     render_html_fragment("page_context.html", start_date=f"{start_date:%d %b %Y}", end_date=f"{end_date:%d %b %Y}")
     st.title(page)
     st.caption("Sales, marketing and operational performance · Signed in as Admin")
+
+    report_export_kind = None
+    if page == "Reports":
+        report_export_kind = st.selectbox(
+            "Dataset to export",
+            ["Sales", "Leads", "Campaigns", "Daily Activities", "Targets"],
+            key="report_export_dataset",
+        )
+
+    raw_frames = {
+        "sales": sales_df,
+        "leads": leads_df,
+        "campaigns": campaigns_df,
+        "activities": activities_df,
+        "targets": targets_df,
+    }
+    if page != "Data Management":
+        if page == "Reports":
+            filter_context = f"Reports_{report_export_kind}"
+            filter_specs = FILTERS_BY_REPORT_DATASET[report_export_kind]
+        else:
+            filter_context = page.replace(" ", "_").replace("&", "and")
+            filter_specs = FILTERS_BY_PAGE.get(page, [])
+
+        active_filters = render_filter_toolbar(
+            filter_context,
+            raw_frames,
+            filter_specs,
+            (start_date, end_date),
+            default_start,
+            today,
+        )
+        filtered_frames = filter_frames(raw_frames, filter_specs, active_filters)
+        sales_df = filtered_frames["sales"]
+        leads_df = filtered_frames["leads"]
+        campaigns_df = filtered_frames["campaigns"]
+        activities_df = filtered_frames["activities"]
+        targets_df = filtered_frames["targets"]
+
+        if page == "Reports":
+            report_sheets = {report_export_kind: {
+                "Sales": sales_df,
+                "Leads": leads_df,
+                "Campaigns": campaigns_df,
+                "Daily Activities": activities_df,
+                "Targets": targets_df,
+            }[report_export_kind]}
+        else:
+            report_sheets = {
+                "Executive Overview": {
+                    "Sales": sales_df, "Leads": leads_df, "Campaigns": campaigns_df,
+                    "Activities": activities_df, "Targets": targets_df,
+                },
+                "Sales Analytics": {"Sales": sales_df},
+                "Lead Management": {"Leads": leads_df},
+                "Marketing Analytics": {"Campaigns": campaigns_df},
+                "Campaign Analysis": {"Campaigns": campaigns_df},
+                "Customer & Revenue": {"Sales": sales_df},
+                "Targets": {"Targets": targets_df, "Sales": sales_df, "Leads": leads_df},
+                "Daily Execution": {"Activities": activities_df},
+            }.get(page, {})
+        excel_data = build_excel_workbook(report_sheets) if report_sheets else None
+        export_columns = st.columns([5.2, 1.15])
+        with export_columns[1]:
+            st.download_button(
+                "📊 Excel",
+                data=excel_data or b"",
+                file_name=f"RevenueOS_{page.lower().replace(' ', '_').replace('&', 'and')}_{start_date}_{end_date}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                disabled=excel_data is None,
+                use_container_width=True,
+            )
+        row_counts = [len(frame) for frame in filtered_frames.values()]
+        st.caption(
+            f"Applied filters · Sales {len(sales_df):,} · Leads {len(leads_df):,} · "
+            f"Campaigns {len(campaigns_df):,} · Activities {len(activities_df):,} · Targets {len(targets_df):,}"
+        )
+    else:
+        st.info("Use the upload tools below to add or validate records. Report filters are available on the analytics pages.")
 
     if page == "Executive Overview":
         revenue = sales_df.loc[sales_df.status.str.lower().isin(["won","closed won","closed-won"]), "revenue"].sum() if not sales_df.empty else 0
@@ -178,9 +418,7 @@ with get_session() as session:
         st.subheader("Sales performance")
         if sales_df.empty: st.info("No sales data for this period. Upload a sales CSV/XLSX from Data Management.")
         else:
-            status_filter = st.multiselect("Deal status", sorted(sales_df.status.dropna().unique()), default=sorted(sales_df.status.dropna().unique()))
-            owner_filter = st.multiselect("Sales owner", sorted(sales_df.owner.dropna().unique()), default=sorted(sales_df.owner.dropna().unique()))
-            view = sales_df[sales_df.status.isin(status_filter) & sales_df.owner.isin(owner_filter)]
+            view = sales_df.copy()
             won = view[view.status.str.lower().isin(["won","closed won","closed-won"])]
             a,b,c,d = st.columns(4)
             a.metric("Revenue", money(won.revenue.sum()))
@@ -294,9 +532,8 @@ with get_session() as session:
     elif page == "Reports":
         st.subheader("Report center")
         st.write("Download the currently filtered records for the selected reporting period.")
-        export_kind=st.selectbox("Choose dataset",["Sales","Leads","Campaigns","Daily Activities","Targets"])
         mapping={"Sales":sales_df,"Leads":leads_df,"Campaigns":campaigns_df,"Daily Activities":activities_df,"Targets":targets_df}
-        df=mapping[export_kind]
+        df=mapping[report_export_kind]
         st.dataframe(df,use_container_width=True,hide_index=True)
         st.download_button("Download CSV",df.to_csv(index=False).encode("utf-8"),file_name=f"{export_kind.lower().replace(' ','_')}_{start_date}_{end_date}.csv",mime="text/csv",disabled=df.empty)
 
