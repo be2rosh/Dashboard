@@ -41,6 +41,7 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
 
         assert not app.exception, "\n".join(str(error.value) for error in app.exception)
         assert any(element.value == "Sales Overview" for element in app.title)
+        assert not any("page-context-period" in element.value for element in app.markdown)
         assert any(element.label == "WORKSPACE" for element in app.sidebar.radio)
         assert any(element.label == "Select Date Range" for element in app.date_input)
         rendered_filter_labels = {element.label for element in app.selectbox}
