@@ -15,7 +15,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.14"
           cache: pip
       - name: Install dependencies
         run: |
@@ -23,5 +23,7 @@ jobs:
           pip install -r requirements-dev.txt
       - name: Lint
         run: ruff check app.py database utils scripts tests --select E4,E9,F
+      - name: Compile Python files
+        run: python -m compileall -q app.py database utils scripts tests
       - name: Test
         run: pytest -q
