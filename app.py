@@ -22,10 +22,14 @@ init_db()
 user = {"username": "guest", "name": "Open workspace"}
 role = "Open"
 pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing Analytics", "Campaign Analysis", "Customer & Revenue", "Targets", "Daily Execution", "Reports", "Data Management"]
+
+def open_import_page():
+    st.session_state["workspace_page"] = "Data Management"
+
 st.sidebar.title("📊 RevenueOS")
 st.sidebar.caption("Sales & Marketing Intelligence")
 st.sidebar.markdown("**Open workspace** · No sign-in required")
-page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed")
+page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed", key="workspace_page")
 st.sidebar.divider()
 st.sidebar.caption("Shared analytics workspace")
 st.sidebar.caption("Data is filtered by the selected reporting period.")
@@ -250,4 +254,5 @@ with get_session() as session:
             st.download_button(f"Download {name} template",sample.to_csv(index=False).encode(),file_name=f"{name.lower()}_template.csv",mime="text/csv")
 
 st.sidebar.divider()
+st.sidebar.button("📥 Import File", use_container_width=True, on_click=open_import_page)
 st.sidebar.caption("RevenueOS · Internal business reporting")
