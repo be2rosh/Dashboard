@@ -215,6 +215,7 @@ FILTERS_BY_PAGE = {
         ("target_metric", "Target Metric", (("targets", "metric"),)),
     ],
     "Purchase Orders": [
+        ("month", "Month", (("purchase_orders", "month"),)),
         ("po_type", "PO Type", (("purchase_orders", "po_type"),)),
         ("channel", "Channel", (("purchase_orders", "channel"),)),
         ("region_national", "Region / National", (("purchase_orders", "region_national"),)),
