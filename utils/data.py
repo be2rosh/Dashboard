@@ -59,6 +59,8 @@ STRING_COLUMNS = {
 def read_upload(file):
     """Read a supported CSV or XLSX upload into a DataFrame."""
     name = str(getattr(file, "name", "")).lower()
+    if hasattr(file, "seek"):
+        file.seek(0)
     if name.endswith(".csv"):
         # Preserve business IDs such as 000123 instead of letting pandas parse them as integers.
         return pd.read_csv(file, dtype=str, keep_default_na=True)
@@ -194,7 +196,9 @@ def import_records(session, dataset, df):
     try:
         session.add_all(records)
         session.flush()
-    except IntegrityError as exc:
+    except Exception as exc:
         session.rollback()
-        raise ValueError("An uploaded ID conflicts with an existing record. The entire upload was rolled back.") from exc
+        if isinstance(exc, IntegrityError):
+            raise ValueError("An uploaded ID conflicts with an existing record. The entire upload was rolled back.") from exc
+        raise
     return len(records)
