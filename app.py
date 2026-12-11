@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from database.db import Activity, Sales, Target, get_session, init_db
 from utils.auth import verify_password
-from utils.crm import add_opportunity_outcome
+from utils.crm import add_opportunity_outcome, normalize_target_metric
 from utils.data import import_records, normalize_columns, read_upload, validate_frame
 from utils.metrics import money, safe_div
 from utils.reporting import apply_column_filter, build_excel_workbook
@@ -372,10 +372,15 @@ def sales_frames_from_records(sales, activities, targets):
 def target_actual(target_row, sales_df, activities_df):
     """Calculate an individual's actual result for a supported CRM target."""
     employee = str(target_row["owner"]).strip()
-    metric = str(target_row["metric"]).strip().casefold()
+    metric = normalize_target_metric(target_row["metric"])
 
     if not sales_df.empty:
-        rep_sales = sales_df[sales_df.employee_name.astype(str).str.strip() == employee]
+        employee_match = (
+            sales_df.employee_name.astype(str).str.strip().eq(employee)
+            | sales_df.owner.astype(str).str.strip().eq(employee)
+            | sales_df.employee_code.astype(str).str.strip().eq(employee)
+        )
+        rep_sales = sales_df[employee_match]
     else:
         rep_sales = sales_df
 
@@ -868,12 +873,9 @@ with get_session() as session:
             "followups", "proposals", "tasks_completed", "tasks_pending",
         }
         if not targets_df.empty:
-            ignored = targets_df.loc[
-                ~targets_df.metric.astype(str).str.casefold().isin(supported_metrics)
-            ]
-            targets_view = targets_df.loc[
-                targets_df.metric.astype(str).str.casefold().isin(supported_metrics)
-            ].copy()
+            metric_keys = targets_df.metric.map(normalize_target_metric)
+            ignored = targets_df.loc[~metric_keys.isin(supported_metrics)]
+            targets_view = targets_df.loc[metric_keys.isin(supported_metrics)].copy()
         else:
             ignored = targets_df
             targets_view = targets_df
