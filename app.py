@@ -122,7 +122,6 @@ with get_session() as session:
         deals = int(sales_df.status.str.lower().isin(["won","closed won","closed-won"]).sum()) if not sales_df.empty else 0
         lead_count = len(leads_df)
         qualified = int(leads_df.status.str.lower().isin(["qualified","proposal","negotiation","won","converted"]).sum()) if not leads_df.empty else 0
-        conversions = int(leads_df.status.str.lower().isin(["won","converted"]).sum()) if not leads_df.empty else deals
         spend = campaigns_df.spend.sum() if not campaigns_df.empty else 0
         customers = sales_df.loc[sales_df.status.str.lower().isin(["won","closed won","closed-won"]), "customer"].nunique() if not sales_df.empty else 0
         target_revenue = targets_df.loc[targets_df.metric.str.lower().eq("revenue"), "target"].sum() if not targets_df.empty else 0
