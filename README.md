@@ -28,9 +28,11 @@ These columns are optional in sales imports. When populated, they appear as drop
 
 ## Purchase order register
 
-Use the **Purchase Orders** sidebar page to upload the PO register as CSV or XLSX, preview it, validate required fields, import it and review/filter the stored rows. CSV and Excel templates are available on the page. The register stores Month, PO Type, Channel, Region / National, RTMM, Brand, Elements, Activity Name, Vendor Name, QTY, the GST and total amounts, invoice details, PO details, payment-print flag, remarks, due date and payment status.
+Use the **Purchase Orders** sidebar page to upload a PO register as CSV/XLSX or the multi-sheet cost/dispatch workbook. The importer recognizes the `Purchase Order`, `CPM` and `Assets PO dispatch Details` sheets. Unrecognized sheets such as summary tabs are ignored. Each imported row is previewed and validated before the user confirms import.
 
-PO Number, PO Date and Vendor Name are required. Other fields can be left blank. Repeated PO numbers are permitted because one PO may contain several element/line-item rows. The source list repeated Due Date and Payment Status; the import template contains one of each. If duplicate columns are present in an upload, identical values are consolidated; conflicting values are rejected for correction. Import appends rows, so re-importing a file creates additional rows.
+The Purchase Order and CPM sheets are stored as invoice/PO register rows. The Assets PO dispatch Details sheet is stored separately and indexed by both its own `PO No` and its `Logisitc Vendor PO no`. The report lookup accepts either reference. A match is made only on an exact PO number; it does not infer relationships between different PO-number ranges.
+
+PO Number and Vendor Name are required. PO Date can be blank in the source (for example, a cancelled PO); such rows remain searchable by PO Number. Repeated PO numbers are permitted because a PO may have multiple invoice or line-item rows. In the source workbook, the first repeated Due Date heading contains the due-status text (Payment Due / Within Timeline / Not Applicable), and the second contains a days value; these are stored separately as Due Status and Due in Days. The first Payment Status column is used; the second is retained as a detail field. Import appends rows, so re-importing the same file creates duplicates.
 
 Opportunity status is taken directly from the CRM `status` field. Known won statuses are classified as Won; known lost/cancelled statuses are classified as Lost; other CRM stages remain Open. Update the status values in `utils/crm.py` if your CRM uses different closed-stage names.
 
