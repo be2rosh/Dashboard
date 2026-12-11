@@ -10,6 +10,7 @@ RevenueOS is an internal sales CRM reporting workspace built around sales opport
 - **Sales Performance:** results by salesperson, employee code, designation, division and territory.
 - **Sales Activities:** daily calls, meetings, follow-ups, proposals and task reporting.
 - **Sales Targets:** target achievement for revenue, deals, opportunities and sales activity measures.
+- **Purchase Orders:** separate PO register with CSV/XLSX upload, validation, vendor/invoice/payment tracking, filters and exports.
 - **Reports:** filtered Excel and CSV exports.
 - **Data Management:** import sales opportunities and targets from CSV/XLSX templates.
 
@@ -24,6 +25,12 @@ The CRM also supports optional dimensions used by the report filters:
 - `client_type`, `sub_type`
 
 These columns are optional in sales imports. When populated, they appear as dropdown filters across relevant report pages. Existing sales records are retained; the application adds missing optional columns to an existing sales table using a backward-compatible schema update. Existing rows use the sales owner as the employee name when no employee name has been recorded.
+
+## Purchase order register
+
+Use the **Purchase Orders** sidebar page to upload the PO register as CSV or XLSX, preview it, validate required fields, import it and review/filter the stored rows. CSV and Excel templates are available on the page. The register stores Month, PO Type, Channel, Region / National, RTMM, Brand, Elements, Activity Name, Vendor Name, QTY, the GST and total amounts, invoice details, PO details, payment-print flag, remarks, due date and payment status.
+
+PO Number, PO Date and Vendor Name are required. Other fields can be left blank. Repeated PO numbers are permitted because one PO may contain several element/line-item rows. The source list repeated Due Date and Payment Status; the import template contains one of each. If duplicate columns are present in an upload, identical values are consolidated; conflicting values are rejected for correction. Import appends rows, so re-importing a file creates additional rows.
 
 Opportunity status is taken directly from the CRM `status` field. Known won statuses are classified as Won; known lost/cancelled statuses are classified as Lost; other CRM stages remain Open. Update the status values in `utils/crm.py` if your CRM uses different closed-stage names.
 
