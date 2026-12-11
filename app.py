@@ -9,12 +9,21 @@ import plotly.express as px
 import streamlit as st
 from sqlalchemy import select
 
-from database.db import Activity, Sales, Target, get_session, init_db
+from database.db import Activity, PurchaseOrder, Sales, Target, get_session, init_db
 from utils.auth import verify_password
 from utils.crm import add_opportunity_outcome, normalize_target_metric
 from utils.data import import_records, normalize_columns, read_upload, validate_frame
 from utils.metrics import money, safe_div
 from utils.reporting import apply_column_filter, build_excel_workbook
+from utils.purchase_orders import (
+    PO_COLUMNS,
+    PO_LABELS,
+    create_purchase_orders,
+    normalize_purchase_order_columns,
+    purchase_order_template,
+    purchase_orders_to_frame,
+    validate_purchase_order_frame,
+)
 
 st.set_page_config(
     page_title="RevenueOS | Sales CRM",
@@ -112,6 +121,7 @@ PAGES = [
     "Sales Performance",
     "Sales Activities",
     "Sales Targets",
+    "Purchase Orders",
     "Reports",
     "Data Management",
 ]
@@ -204,12 +214,28 @@ FILTERS_BY_PAGE = {
         ("sub_type", "Sub Type", (("targets", "sub_type"),)),
         ("target_metric", "Target Metric", (("targets", "metric"),)),
     ],
+    "Purchase Orders": [
+        ("po_type", "PO Type", (("purchase_orders", "po_type"),)),
+        ("channel", "Channel", (("purchase_orders", "channel"),)),
+        ("region_national", "Region / National", (("purchase_orders", "region_national"),)),
+        ("rtmm", "RTMM", (("purchase_orders", "rtmm"),)),
+        ("brand", "Brand", (("purchase_orders", "brand"),)),
+        ("elements", "Elements", (("purchase_orders", "elements"),)),
+        ("activity_name", "Activity Name", (("purchase_orders", "activity_name"),)),
+        ("vendor_name", "Vendor Name", (("purchase_orders", "vendor_name"),)),
+        ("po_status", "PO Status", (("purchase_orders", "po_status"),)),
+        ("print_for_payment", "Print for payment (Y/N)", (("purchase_orders", "print_for_payment"),)),
+        ("payment_status", "Payment Status", (("purchase_orders", "payment_status"),)),
+        ("po_number", "PO Number", (("purchase_orders", "po_number"),)),
+        ("invoice_no", "Invoice No.", (("purchase_orders", "invoice_no"),)),
+    ],
 }
 
 FILTERS_BY_REPORT_DATASET = {
     "Sales Opportunities": FILTERS_BY_PAGE["Opportunity Pipeline"],
     "Sales Activities": FILTERS_BY_PAGE["Sales Activities"],
     "Sales Targets": FILTERS_BY_PAGE["Sales Targets"],
+    "Purchase Order Register": FILTERS_BY_PAGE["Purchase Orders"],
 }
 
 
@@ -516,10 +542,17 @@ with get_session() as session:
             Target.period_end >= start_date,
         )
     ).all()
+    purchase_order_records = session.scalars(
+        select(PurchaseOrder).where(
+            PurchaseOrder.po_date >= start_date,
+            PurchaseOrder.po_date <= end_date,
+        )
+    ).all()
 
     sales_df, activities_df, targets_df = sales_frames_from_records(
         sales, activities, targets
     )
+    purchase_orders_df = purchase_orders_to_frame(purchase_order_records)
 
     render_html_fragment(
         "page_context.html",
@@ -533,7 +566,7 @@ with get_session() as session:
     if page == "Reports":
         report_export_kind = st.selectbox(
             "Select Report",
-            ["Sales Opportunities", "Sales Activities", "Sales Targets"],
+            ["Sales Opportunities", "Sales Activities", "Sales Targets", "Purchase Order Register"],
             key="report_export_dataset",
         )
 
@@ -541,6 +574,7 @@ with get_session() as session:
         "sales": sales_df,
         "activities": activities_df,
         "targets": targets_df,
+        "purchase_orders": purchase_orders_df,
     }
 
     if page != "Data Management":
@@ -563,6 +597,7 @@ with get_session() as session:
         sales_df = filtered_frames["sales"]
         activities_df = filtered_frames["activities"]
         targets_df = filtered_frames["targets"]
+        purchase_orders_df = filtered_frames["purchase_orders"]
 
         if page == "Reports":
             report_sheets = {
@@ -570,6 +605,7 @@ with get_session() as session:
                     "Sales Opportunities": sales_df,
                     "Sales Activities": activities_df,
                     "Sales Targets": targets_df,
+                    "Purchase Order Register": purchase_orders_df,
                 }[report_export_kind]
             }
         else:
@@ -584,6 +620,7 @@ with get_session() as session:
                 "Sales Performance": {"Sales Performance": sales_df},
                 "Sales Activities": {"Sales Activities": activities_df},
                 "Sales Targets": {"Sales Targets": targets_df},
+                "Purchase Orders": {"Purchase Order Register": purchase_orders_df},
             }.get(page, {})
 
         excel_data = build_excel_workbook(report_sheets) if report_sheets else None
@@ -602,7 +639,8 @@ with get_session() as session:
             )
         st.caption(
             f"Filtered records · Opportunities {len(sales_df):,} · "
-            f"Activities {len(activities_df):,} · Targets {len(targets_df):,}"
+            f"Activities {len(activities_df):,} · Targets {len(targets_df):,} · "
+            f"Purchase orders {len(purchase_orders_df):,}"
         )
     else:
         st.info(
@@ -610,7 +648,127 @@ with get_session() as session:
             "Sales activities can be entered in the Sales Activities page."
         )
 
-    if page == "Sales Overview":
+    if page == "Purchase Orders":
+        st.subheader("Purchase Order Register")
+        st.caption(
+            "Upload and maintain purchase orders, invoice details and payment status. "
+            "Repeated PO numbers are allowed for orders with multiple element or line-item rows."
+        )
+
+        uploaded_po_file = st.file_uploader(
+            "Upload Purchase Order File (CSV or XLSX)",
+            type=["csv", "xlsx"],
+            key="purchase_order_file",
+        )
+        if uploaded_po_file is not None:
+            try:
+                raw_po = read_upload(uploaded_po_file)
+                normalized_po = normalize_purchase_order_columns(raw_po)
+                clean_po, po_errors = validate_purchase_order_frame(normalized_po)
+                st.markdown("**File preview**")
+                preview_columns = [column for column in PO_COLUMNS if column in clean_po.columns]
+                preview = clean_po[preview_columns].head(15).rename(columns=PO_LABELS)
+                st.dataframe(preview, use_container_width=True, hide_index=True)
+
+                if po_errors:
+                    st.error("The file has validation issues:")
+                    for error in po_errors:
+                        st.write("• " + error)
+                else:
+                    st.success(f"{len(clean_po):,} purchase order rows are ready to import.")
+                    st.warning(
+                        "Import adds these rows to the register. Review the preview first; "
+                        "re-importing the same file will add the rows again."
+                    )
+                    if st.button("Import Purchase Orders", type="primary", key="import_purchase_orders"):
+                        try:
+                            imported_count = create_purchase_orders(session, clean_po)
+                            session.commit()
+                            st.success(f"Imported {imported_count:,} purchase order rows.")
+                            st.rerun()
+                        except Exception as exc:
+                            session.rollback()
+                            st.error(f"Purchase order import failed: {exc}")
+            except Exception as exc:
+                st.error(f"Could not read the purchase order file: {exc}")
+
+        template = purchase_order_template()
+        template_xlsx = build_excel_workbook({"Purchase Orders": template})
+        template_columns = st.columns([1, 1, 4])
+        with template_columns[0]:
+            st.download_button(
+                "Download CSV Template",
+                template.to_csv(index=False).encode("utf-8"),
+                file_name="purchase_order_template.csv",
+                mime="text/csv",
+                use_container_width=True,
+            )
+        with template_columns[1]:
+            st.download_button(
+                "Download Excel Template",
+                template_xlsx,
+                file_name="purchase_order_template.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True,
+            )
+
+        if not purchase_orders_df.empty:
+            po_view = purchase_orders_df.copy()
+            po_count = po_view.po_number.nunique()
+            po_total = float(po_view.total_amount_with_gst.sum())
+            invoice_total = float(po_view.invoice_amount.sum())
+            unpaid = ~po_view.payment_status.astype(str).str.strip().str.casefold().isin(
+                {"paid", "completed", "settled"}
+            )
+            overdue = (
+                po_view.due_date.notna()
+                & (po_view.due_date < today)
+                & unpaid
+            )
+            k1, k2, k3, k4 = st.columns(4)
+            k1.metric("Purchase Orders", f"{po_count:,}")
+            k2.metric("PO Value (with GST)", money(po_total))
+            k3.metric("Invoice Amount", money(invoice_total))
+            k4.metric("Overdue Payments", f"{int(overdue.sum()):,}")
+
+            search_text = st.text_input(
+                "Search PO Number, Vendor or Invoice",
+                key="purchase_order_search",
+                placeholder="Enter PO number, vendor name or invoice number",
+            )
+            if search_text.strip():
+                needle = search_text.strip().casefold()
+                searchable = (
+                    po_view.po_number.astype(str).str.casefold().str.contains(needle, na=False)
+                    | po_view.vendor_name.astype(str).str.casefold().str.contains(needle, na=False)
+                    | po_view.invoice_no.astype(str).str.casefold().str.contains(needle, na=False)
+                )
+                po_view = po_view.loc[searchable]
+
+            display_columns = [column for column in PO_COLUMNS if column in po_view.columns]
+            display_frame = po_view[display_columns].rename(columns=PO_LABELS)
+            if "PO Date" in display_frame.columns:
+                display_frame = display_frame.sort_values("PO Date", ascending=False)
+            st.subheader("Purchase Order Records")
+            st.dataframe(
+                display_frame,
+                use_container_width=True,
+                hide_index=True,
+                height=520,
+            )
+            st.download_button(
+                "Download Filtered PO CSV",
+                display_frame.to_csv(index=False).encode("utf-8"),
+                file_name=f"purchase_orders_{start_date}_{end_date}.csv",
+                mime="text/csv",
+            )
+        else:
+            st.info(
+                "No purchase order records found for the selected PO Date range. "
+                "Upload a CSV/XLSX file above or widen the reporting period."
+            )
+
+    elif page == "Sales Overview":
         won = sales_df[sales_df.opportunity_outcome == "Won"] if not sales_df.empty else sales_df
         lost = sales_df[sales_df.opportunity_outcome == "Lost"] if not sales_df.empty else sales_df
         open_deals = sales_df[sales_df.opportunity_outcome == "Open"] if not sales_df.empty else sales_df
