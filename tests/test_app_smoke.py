@@ -55,7 +55,7 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
         app.run()
         assert not app.exception, "\\n".join(str(error.value) for error in app.exception)
         assert any(element.label == "Upload Purchase Order File (CSV or XLSX)" for element in app.file_uploader)
-        assert any(element.label == "Download CSV Template" for element in app.button)
+        assert any(element.label == "Download CSV Template" for element in app.download_button)
     finally:
         if previous_secrets is None:
             secrets_file.unlink(missing_ok=True)
