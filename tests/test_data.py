@@ -30,6 +30,21 @@ def test_generic_id_alias_maps_by_dataset():
     assert sales.iloc[0]["deal_id"] == "0007"
 
 
+def test_sales_import_maps_employee_name_to_required_owner():
+    frame = normalize_columns(
+        pd.DataFrame({
+            "date": ["2026-12-01"],
+            "deal_id": ["CRM-EMP-1"],
+            "employee_name": ["Asha Sharma"],
+            "status": ["Negotiation"],
+            "revenue": ["1000"],
+        }),
+        "Sales",
+    )
+    assert frame.iloc[0]["owner"] == "Asha Sharma"
+    assert frame.iloc[0]["employee_name"] == "Asha Sharma"
+
+
 def test_normalize_rejects_duplicate_canonical_columns():
     frame = pd.DataFrame({"deal_id": ["A"], "sale_id": ["B"]})
     with pytest.raises(ValueError, match="same field"):
