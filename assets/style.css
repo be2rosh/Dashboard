@@ -93,6 +93,13 @@ p, label, small { color: #53617b; }
   letter-spacing: 0.16em;
   margin-top: 3px;
 }
+.sidebar-section-label {
+  color: #7f91b7;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+  padding: 5px 9px 8px;
+}
 .sidebar-account {
   display: flex;
   align-items: center;
@@ -390,10 +397,6 @@ hr {
   color: #7b879d;
   font-size: 0.94rem;
   margin-top: 6px;
-}
-.login-panel {
-  max-width: 510px;
-  margin: 0 auto;
 }
 .small-note {
   color: var(--ro-muted);
