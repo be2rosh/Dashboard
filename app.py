@@ -4,7 +4,6 @@ import plotly.express as px
 from datetime import date, timedelta
 from sqlalchemy import select, func
 from database.db import init_db, get_session, Sales, Lead, Campaign, Activity, Target
-from utils.auth import login
 from utils.data import read_upload, normalize_columns, validate_frame, import_records
 from utils.metrics import safe_div, pct_change, money
 
@@ -20,24 +19,12 @@ h1, h2, h3 {letter-spacing: -.025em;}
 """, unsafe_allow_html=True)
 
 init_db()
-user = login()
-if not user:
-    st.stop()
-
-role = user["role"]
-allowed = {
-    "Admin": ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing Analytics", "Campaign Analysis", "Customer & Revenue", "Targets", "Daily Execution", "Reports", "Data Management"],
-    "Manager": ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing Analytics", "Campaign Analysis", "Customer & Revenue", "Targets", "Daily Execution", "Reports"],
-    "Sales": ["Executive Overview", "Sales Analytics", "Lead Management", "Targets", "Daily Execution", "Reports"],
-    "Marketing": ["Executive Overview", "Marketing Analytics", "Campaign Analysis", "Targets", "Daily Execution", "Reports"],
-}
-pages = allowed.get(role, ["Executive Overview"])
+user = {"username": "guest", "name": "Open workspace"}
+role = "Open"
+pages = ["Executive Overview", "Sales Analytics", "Lead Management", "Marketing Analytics", "Campaign Analysis", "Customer & Revenue", "Targets", "Daily Execution", "Reports", "Data Management"]
 st.sidebar.title("📊 RevenueOS")
 st.sidebar.caption("Sales & Marketing Intelligence")
-st.sidebar.markdown(f"**{user['name']}**  ·  {role}")
-if st.sidebar.button("Sign out", use_container_width=True):
-    st.session_state.clear()
-    st.rerun()
+st.sidebar.markdown("**Open workspace** · No sign-in required")
 page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed")
 st.sidebar.divider()
 st.sidebar.caption("Shared analytics workspace")
@@ -74,7 +61,7 @@ with get_session() as session:
     targets_df = pd.DataFrame([{"owner":x.owner,"metric":x.metric,"target":x.target,"period_start":x.period_start,"period_end":x.period_end} for x in targets])
 
     st.title(page)
-    st.caption(f"{start_date:%d %b %Y} — {end_date:%d %b %Y}  |  Signed in as {user['name']}")
+    st.caption(f"{start_date:%d %b %Y} — {end_date:%d %b %Y}  | Open workspace")
 
     if page == "Executive Overview":
         revenue = sales_df.loc[sales_df.status.str.lower().isin(["won","closed won","closed-won"]), "revenue"].sum() if not sales_df.empty else 0
@@ -197,7 +184,7 @@ with get_session() as session:
         with st.form("daily_activity"):
             d1,d2=st.columns(2)
             report_date=d1.date_input("Report date",today)
-            owner=d2.text_input("Employee username",value=user["username"],disabled=(role!="Admin"))
+            owner=d2.text_input("Employee username",value=user["username"])
             x1,x2,x3=st.columns(3)
             calls=x1.number_input("Calls completed",min_value=0,step=1)
             meetings=x2.number_input("Meetings completed",min_value=0,step=1)
@@ -209,7 +196,6 @@ with get_session() as session:
             notes=st.text_area("Challenges and next actions")
             submitted=st.form_submit_button("Submit daily report",type="primary")
             if submitted:
-                if role!="Admin": owner=user["username"]
                 session.add(Activity(report_date=report_date,owner=owner,calls=int(calls),meetings=int(meetings),followups=int(followups),proposals=int(proposals),tasks_completed=int(tasks_completed),tasks_pending=int(tasks_pending),notes=notes))
                 session.commit()
                 st.success("Daily report saved.")
@@ -219,7 +205,7 @@ with get_session() as session:
 
     elif page == "Reports":
         st.subheader("Report center")
-        st.write("Download the currently filtered records. Exports inherit your access permissions and reporting period.")
+        st.write("Download the currently filtered records for the selected reporting period.")
         export_kind=st.selectbox("Choose dataset",["Sales","Leads","Campaigns","Daily Activities","Targets"])
         mapping={"Sales":sales_df,"Leads":leads_df,"Campaigns":campaigns_df,"Daily Activities":activities_df,"Targets":targets_df}
         df=mapping[export_kind]
@@ -227,9 +213,6 @@ with get_session() as session:
         st.download_button("Download CSV",df.to_csv(index=False).encode("utf-8"),file_name=f"{export_kind.lower().replace(' ','_')}_{start_date}_{end_date}.csv",mime="text/csv",disabled=df.empty)
 
     elif page == "Data Management":
-        if role != "Admin":
-            st.error("Administrator access is required.")
-            st.stop()
         st.subheader("Upload and manage data")
         st.warning("Use the provided templates. Uploads are appended after validation; duplicate business IDs are rejected. Back up your database before bulk imports.")
         dataset=st.selectbox("Dataset",["Sales","Leads","Campaigns","Targets"])
