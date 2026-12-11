@@ -58,7 +58,7 @@ class PurchaseOrder(Base):
     invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
     invoice_amount: Mapped[float] = mapped_column(Float, default=0)
     po_number: Mapped[str] = mapped_column(String(120), index=True)
-    po_date: Mapped[date_type] = mapped_column(Date, index=True)
+    po_date: Mapped[date_type | None] = mapped_column(Date, nullable=True, index=True)
     po_validity: Mapped[str] = mapped_column(String(120), default="")
     po_status: Mapped[str] = mapped_column(String(80), default="")
     print_for_payment: Mapped[str] = mapped_column(String(10), default="")
@@ -231,11 +231,48 @@ def ensure_purchase_order_columns(bind):
             connection.execute(text(f'ALTER TABLE purchase_orders ADD COLUMN "{name}" {sql}'))
 
 
+def ensure_purchase_order_date_nullable(bind):
+    """Allow cancelled/source PO rows with a blank PO Date to remain searchable."""
+    tables = inspect(bind).get_table_names()
+    if "purchase_orders" not in tables:
+        return
+    po_columns = {column["name"]: column for column in inspect(bind).get_columns("purchase_orders")}
+    if po_columns.get("po_date", {}).get("nullable", True):
+        return
+
+    if bind.dialect.name == "postgresql":
+        with bind.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE purchase_orders ALTER COLUMN po_date DROP NOT NULL")
+            )
+        return
+
+    if bind.dialect.name == "sqlite":
+        table = PurchaseOrder.__table__
+        with bind.begin() as connection:
+            for index in inspect(connection).get_indexes("purchase_orders"):
+                connection.execute(text(f'DROP INDEX IF EXISTS "{index["name"]}"'))
+            connection.execute(text(
+                "ALTER TABLE purchase_orders RENAME TO purchase_orders_before_nullable_date"
+            ))
+            table.create(connection, checkfirst=False)
+            new_columns = [column.name for column in table.columns]
+            old_columns = set(po_columns)
+            copy_columns = [column for column in new_columns if column in old_columns]
+            column_sql = ", ".join(f'"{column}"' for column in copy_columns)
+            connection.execute(text(
+                f"INSERT INTO purchase_orders ({column_sql}) "
+                f"SELECT {column_sql} FROM purchase_orders_before_nullable_date"
+            ))
+            connection.execute(text("DROP TABLE purchase_orders_before_nullable_date"))
+
+
 def init_db():
     """Create missing tables and add backward-compatible sales/PO reporting columns."""
     Base.metadata.create_all(engine)
     ensure_sales_crm_columns(engine)
     ensure_purchase_order_columns(engine)
+    ensure_purchase_order_date_nullable(engine)
 
 
 @contextmanager
