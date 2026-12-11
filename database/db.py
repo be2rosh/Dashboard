@@ -1,6 +1,7 @@
 """SQLAlchemy models and database session management."""
 import os
 from contextlib import contextmanager
+from datetime import date as date_type
 
 from sqlalchemy import Date, Float, Integer, String, Text, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -15,7 +16,7 @@ class Sales(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     deal_id: Mapped[str] = mapped_column(String(120), unique=True, index=True)
-    date: Mapped[__import__("datetime").date] = mapped_column(Date, index=True)
+    date: Mapped[date_type] = mapped_column(Date, index=True)
     owner: Mapped[str] = mapped_column(String(120), index=True)
     region: Mapped[str] = mapped_column(String(120), default="")
     product: Mapped[str] = mapped_column(String(160), default="")
@@ -30,7 +31,7 @@ class Lead(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     lead_id: Mapped[str] = mapped_column(String(120), unique=True, index=True)
-    created_at: Mapped[__import__("datetime").date] = mapped_column(Date, index=True)
+    created_at: Mapped[date_type] = mapped_column(Date, index=True)
     owner: Mapped[str] = mapped_column(String(120), default="", index=True)
     source: Mapped[str] = mapped_column(String(120), default="")
     region: Mapped[str] = mapped_column(String(120), default="")
@@ -42,7 +43,7 @@ class Campaign(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     campaign: Mapped[str] = mapped_column(String(200), index=True)
-    date: Mapped[__import__("datetime").date] = mapped_column(Date, index=True)
+    date: Mapped[date_type] = mapped_column(Date, index=True)
     channel: Mapped[str] = mapped_column(String(120), default="")
     spend: Mapped[float] = mapped_column(Float, default=0)
     impressions: Mapped[int] = mapped_column(Integer, default=0)
@@ -56,7 +57,7 @@ class Activity(Base):
     __tablename__ = "activities"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    report_date: Mapped[__import__("datetime").date] = mapped_column(Date, index=True)
+    report_date: Mapped[date_type] = mapped_column(Date, index=True)
     owner: Mapped[str] = mapped_column(String(120), index=True)
     calls: Mapped[int] = mapped_column(Integer, default=0)
     meetings: Mapped[int] = mapped_column(Integer, default=0)
@@ -74,8 +75,8 @@ class Target(Base):
     owner: Mapped[str] = mapped_column(String(120), index=True)
     metric: Mapped[str] = mapped_column(String(80), index=True)
     target: Mapped[float] = mapped_column(Float, default=0)
-    period_start: Mapped[__import__("datetime").date] = mapped_column(Date)
-    period_end: Mapped[__import__("datetime").date] = mapped_column(Date)
+    period_start: Mapped[date_type] = mapped_column(Date)
+    period_end: Mapped[date_type] = mapped_column(Date)
 
 
 def _engine():
