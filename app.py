@@ -61,11 +61,6 @@ with get_session() as session:
     campaigns_q = select(Campaign).where(Campaign.date >= start_date, Campaign.date <= end_date)
     activities_q = select(Activity).where(Activity.report_date >= start_date, Activity.report_date <= end_date)
     targets_q = select(Target).where(Target.period_start <= end_date, Target.period_end >= start_date)
-    if role == "Sales":
-        sales_q = sales_q.where(Sales.owner == user["username"])
-        leads_q = leads_q.where(Lead.owner == user["username"])
-        activities_q = activities_q.where(Activity.owner == user["username"])
-        targets_q = targets_q.where(Target.owner == user["username"])
     sales = session.scalars(sales_q).all()
     leads = session.scalars(leads_q).all()
     campaigns = session.scalars(campaigns_q).all()
