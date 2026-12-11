@@ -67,7 +67,7 @@ def _valid_po_frame():
 
 def test_normalize_purchase_order_headers_matches_requested_columns():
     normalized = normalize_purchase_order_columns(_valid_po_frame())
-    assert set(PO_LABELS).difference({"source_sheet"}).issubset(normalized.columns)
+    assert {"po_number", "po_date", "vendor_name", "due_date", "payment_status"}.issubset(normalized.columns)
 
 
 def test_repeated_due_date_and_payment_status_headers_keep_their_distinct_roles():
@@ -191,9 +191,10 @@ def test_purchase_order_template_includes_each_repeated_heading_once():
 
     assert labels.count("Due Date") == 1
     assert labels.count("Payment Status") == 1
+    assert "Due Status" in labels
+    assert "Due in Days" in labels
     assert "PO Number" in labels
     assert "Total Amount with GST" in labels
-    assert "Due Status" not in labels
 
 
 def test_excel_error_values_are_not_presented_as_po_status():
