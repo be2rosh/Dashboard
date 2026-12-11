@@ -103,6 +103,21 @@ def test_po_requires_po_number_vendor_and_po_date():
     assert any("PO Number" in error for error in errors)
 
 
+def test_cancelled_po_with_blank_po_date_remains_valid_and_searchable():
+    frame = _valid_po_frame()
+    frame["PO Date"] = [None]
+    frame["PO Status"] = ["Pending for SRN"]
+    frame["Remarks if Any"] = ["Cancelled PO due to vendor changed"]
+
+    normalized = normalize_purchase_order_columns(frame)
+    clean, errors = validate_purchase_order_frame(normalized)
+
+    assert errors == []
+    assert clean.iloc[0]["po_number"] == "PO-001"
+    assert clean.iloc[0]["po_date"] is None
+    assert clean.iloc[0]["po_status"] == "Pending for SRN"
+
+
 def test_purchase_order_rows_import_and_allow_repeated_po_numbers(po_session):
     first = _valid_po_frame()
     second = first.copy()
@@ -203,6 +218,27 @@ def test_excel_error_values_are_not_presented_as_po_status():
 
     assert errors == []
     assert clean.iloc[0]["po_status"] == ""
+
+def test_cpm_repeated_invoice_row_inherits_blank_vendor_and_po_date():
+    frame = pd.DataFrame({
+        "Month": ["Jan", None],
+        "PO Type": ["Service PO", None],
+        "Vendor Name": ["CPM", None],
+        "PO Number": ["4800010048", "4800010048"],
+        "PO Date": ["23/01/2025", None],
+        "Invoice No.": ["INV-1", "INV-2"],
+        "Invoice Date": ["24/01/2025", "24/02/2025"],
+        "Invoice Amount": ["100", "200"],
+    })
+    normalized = normalize_purchase_order_columns(frame, source_sheet="CPM")
+    clean, errors = validate_purchase_order_frame(normalized)
+
+    assert errors == []
+    assert clean["vendor_name"].tolist() == ["CPM", "CPM"]
+    assert clean["po_date"].tolist() == [date(2025, 1, 23), date(2025, 1, 23)]
+    assert clean["invoice_no"].tolist() == ["INV-1", "INV-2"]
+    assert clean["invoice_amount"].tolist() == [100, 200]
+
 
 def test_multi_sheet_cost_workbook_recognizes_po_cpm_and_dispatch_tabs():
     buffer = BytesIO()
