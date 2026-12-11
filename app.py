@@ -26,12 +26,13 @@ def load_custom_styles():
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 
-def render_html_fragment(filename, **values):
-    """Render a small, escaped HTML template from the assets directory."""
+def render_html_fragment(filename, container=None, **values):
+    """Render an escaped HTML template in the main area or a supplied Streamlit container."""
     fragment = (ASSETS_DIR / filename).read_text(encoding="utf-8")
     for key, value in values.items():
         fragment = fragment.replace("{{" + key.upper() + "}}", escape(str(value)))
-    st.markdown(fragment, unsafe_allow_html=True)
+    target = container if container is not None else st
+    target.markdown(fragment, unsafe_allow_html=True)
 
 
 load_custom_styles()
@@ -264,7 +265,7 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
     return active_filters
 
 
-render_html_fragment("sidebar_brand.html")
+render_html_fragment("sidebar_brand.html", container=st.sidebar)
 st.sidebar.markdown('<div class="sidebar-section-label">WORKSPACE NAVIGATION</div>', unsafe_allow_html=True)
 page = st.sidebar.radio("WORKSPACE", pages, label_visibility="collapsed", key="workspace_page")
 st.sidebar.divider()
