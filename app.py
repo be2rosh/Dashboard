@@ -190,6 +190,7 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
         st.session_state.pop("reporting_date_range_picker", None)
         for filter_key, _label, _targets in specs:
             st.session_state.pop(f"report_filter_{context}_{filter_key}", None)
+        st.rerun()
 
     active_filters = st.session_state.get(state_key, {}).copy()
     for filter_key, _label, targets in specs:
