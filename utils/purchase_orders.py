@@ -227,6 +227,8 @@ def _month_text(value, po_date_value=None) -> str:
     if value is not None and not pd.isna(value) and str(value).strip():
         if isinstance(value, (datetime, date)):
             return value.strftime("%b %Y")
+        if isinstance(value, (int, float)) and 20000 <= float(value) <= 80000:
+            return (datetime(1899, 12, 30) + timedelta(days=float(value))).strftime("%b %Y")
         parsed = pd.to_datetime(value, errors="coerce", dayfirst=True, format="mixed")
         if not pd.isna(parsed):
             return parsed.strftime("%b %Y")
