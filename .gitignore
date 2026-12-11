@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+.venv/
+venv/
+env/
+ENV/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Local databases and generated files
+*.db
+*.sqlite
+*.sqlite3
+revenueos_local.db
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
