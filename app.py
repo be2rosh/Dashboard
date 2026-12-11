@@ -183,7 +183,20 @@ def filter_frames(frames, specs, selections):
 def render_filter_toolbar(context, frames, specs, current_date_range, default_start, today):
     """Render screenshot-style date and dropdown filters with an explicit View Report action."""
     state_key = f"active_report_filters_{context}"
-    active_filters = st.session_state.get(state_key, {})
+    reset_pending_key = f"reset_report_filters_{context}"
+    if st.session_state.pop(reset_pending_key, False):
+        st.session_state["report_date_range"] = (default_start, today)
+        st.session_state.pop(state_key, None)
+        st.session_state.pop("reporting_date_range_picker", None)
+        for filter_key, _label, _targets in specs:
+            st.session_state.pop(f"report_filter_{context}_{filter_key}", None)
+
+    active_filters = st.session_state.get(state_key, {}).copy()
+    for filter_key, _label, targets in specs:
+        if active_filters.get(filter_key, "All") not in filter_options(frames, targets):
+            active_filters[filter_key] = "All"
+    st.session_state[state_key] = active_filters
+
     selected_values = {}
     date_range_value = current_date_range
 
@@ -244,11 +257,7 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
         st.rerun()
 
     if reset_clicked:
-        st.session_state["report_date_range"] = (default_start, today)
-        st.session_state.pop(state_key, None)
-        st.session_state.pop("reporting_date_range_picker", None)
-        for key, _label, _targets in specs:
-            st.session_state.pop(f"report_filter_{context}_{key}", None)
+        st.session_state[reset_pending_key] = True
         st.rerun()
 
     return active_filters
@@ -535,7 +544,7 @@ with get_session() as session:
         mapping={"Sales":sales_df,"Leads":leads_df,"Campaigns":campaigns_df,"Daily Activities":activities_df,"Targets":targets_df}
         df=mapping[report_export_kind]
         st.dataframe(df,use_container_width=True,hide_index=True)
-        st.download_button("Download CSV",df.to_csv(index=False).encode("utf-8"),file_name=f"{export_kind.lower().replace(' ','_')}_{start_date}_{end_date}.csv",mime="text/csv",disabled=df.empty)
+        st.download_button("Download CSV",df.to_csv(index=False).encode("utf-8"),file_name=f"{report_export_kind.lower().replace(' ','_')}_{start_date}_{end_date}.csv",mime="text/csv",disabled=df.empty)
 
     elif page == "Data Management":
         st.subheader("Upload and manage data")
