@@ -129,7 +129,7 @@ FILTERS_BY_PAGE = {
         ("state", "State", (("sales", "state"),)),
         ("city", "City", (("sales", "city"),)),
         ("employee_designation", "Employee Designation", (("sales", "employee_designation"),)),
-        ("employee_name", "Employee Name", (("sales", "employee_name"), ("activities", "owner"), ("targets", "owner"))),
+        ("employee_name", "Employee Name", (("sales", "employee_name"), ("activities", "employee_name"), ("targets", "employee_name"))),
         ("employee_code", "Employee Code", (("sales", "employee_code"),)),
         ("client_type", "Client Type", (("sales", "client_type"),)),
         ("sub_type", "Sub Type", (("sales", "sub_type"),)),
@@ -165,6 +165,7 @@ FILTERS_BY_PAGE = {
         ("sub_type", "Sub Type", (("sales", "sub_type"),)),
         ("customer", "Customer", (("sales", "customer"),)),
         ("product", "Product", (("sales", "product"),)),
+        ("sales_channel", "Sales Channel", (("sales", "channel"),)),
     ],
     "Sales Performance": [
         ("division", "Division", (("sales", "division"),)),
@@ -178,6 +179,7 @@ FILTERS_BY_PAGE = {
         ("sub_type", "Sub Type", (("sales", "sub_type"),)),
         ("status", "Opportunity Status", (("sales", "status"),)),
         ("product", "Product", (("sales", "product"),)),
+        ("sales_channel", "Sales Channel", (("sales", "channel"),)),
     ],
     "Sales Activities": [
         ("division", "Division", (("activities", "division"),)),
