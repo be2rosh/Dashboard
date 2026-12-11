@@ -570,11 +570,6 @@ with get_session() as session:
     purchase_orders_df = purchase_orders_to_frame(purchase_order_records)
     po_dispatch_df = purchase_order_dispatch_to_frame(purchase_order_dispatch_records)
 
-    render_html_fragment(
-        "page_context.html",
-        start_date=f"{start_date:%d %b %Y}",
-        end_date=f"{end_date:%d %b %Y}",
-    )
     st.title(page)
     st.caption("Sales CRM · Customer relationships, opportunities and sales execution")
 
