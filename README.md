@@ -20,6 +20,7 @@ Copy its `[auth]` output into `.streamlit/secrets.toml` for local use, or into t
 - Dependency constraints are in `requirements.txt`.
 - The Streamlit configuration is in `.streamlit/config.toml`.
 - The visual theme is maintained in `assets/style.css`; reusable login, sidebar and page-header markup lives in `assets/*.html` and is loaded by `app.py`.
+- Analytics and report pages have a shared date-range and page-specific dropdown filter toolbar, with Excel exports of the filtered rows.
 - `.gitignore` excludes local secrets, virtual environments, and SQLite database files.
 
 ### Windows (PowerShell)
@@ -82,7 +83,8 @@ The tests cover dashboard startup/rendering, authentication hashing, metric edge
 
 ## Features
 
-- Executive KPI overview and date-range filtering.
+- Executive KPI overview and shared date-range, owner, region, product, customer, status, source, campaign and channel filters.
+- Filtered Excel exports on each analytics/report page.
 - Sales analytics, lead funnel and campaign performance.
 - Customer revenue, targets and daily activity reporting.
 - CSV exports.
@@ -126,7 +128,10 @@ Campaign and target imports append rows; no business-key deduplication is curren
 .
 ├── app.py
 ├── assets/
-│   └── style.css
+│   ├── style.css
+│   ├── login_header.html
+│   ├── sidebar_brand.html
+│   └── page_context.html
 ├── database/
 │   ├── __init__.py
 │   └── db.py
@@ -134,7 +139,8 @@ Campaign and target imports append rows; no business-key deduplication is curren
 │   ├── __init__.py
 │   ├── auth.py
 │   ├── data.py
-│   └── metrics.py
+│   ├── metrics.py
+│   └── reporting.py
 ├── scripts/
 │   └── generate_auth_config.py
 ├── tests/
