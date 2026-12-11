@@ -9,7 +9,9 @@ import plotly.express as px
 import streamlit as st
 from sqlalchemy import select
 
-from database.db import Activity, PurchaseOrder, Sales, Target, get_session, init_db
+from database.db import (
+    Activity, PurchaseOrder, PurchaseOrderDispatch, Sales, Target, get_session, init_db,
+)
 from utils.auth import verify_password
 from utils.crm import add_opportunity_outcome, normalize_target_metric
 from utils.data import import_records, normalize_columns, read_upload, validate_frame
@@ -18,10 +20,17 @@ from utils.reporting import apply_column_filter, build_excel_workbook
 from utils.purchase_orders import (
     PO_COLUMNS,
     PO_LABELS,
+    DISPATCH_COLUMNS,
+    DISPATCH_LABELS,
+    create_purchase_order_dispatch_records,
     create_purchase_orders,
+    normalize_dispatch_columns,
     normalize_purchase_order_columns,
+    purchase_order_dispatch_to_frame,
     purchase_order_template,
     purchase_orders_to_frame,
+    read_purchase_order_workbook,
+    validate_dispatch_frame,
     validate_purchase_order_frame,
 )
 
@@ -215,7 +224,7 @@ FILTERS_BY_PAGE = {
         ("target_metric", "Target Metric", (("targets", "metric"),)),
     ],
     "Purchase Orders": [
-        ("month", "Month", (("purchase_orders", "month"),)),
+        ("month", "Month", (("purchase_orders", "month"), ("po_dispatch", "month"))),
         ("po_type", "PO Type", (("purchase_orders", "po_type"),)),
         ("channel", "Channel", (("purchase_orders", "channel"),)),
         ("region_national", "Region / National", (("purchase_orders", "region_national"),)),
@@ -223,20 +232,22 @@ FILTERS_BY_PAGE = {
         ("brand", "Brand", (("purchase_orders", "brand"),)),
         ("elements", "Elements", (("purchase_orders", "elements"),)),
         ("activity_name", "Activity Name", (("purchase_orders", "activity_name"),)),
-        ("vendor_name", "Vendor Name", (("purchase_orders", "vendor_name"),)),
+        ("vendor_name", "Vendor Name", (("purchase_orders", "vendor_name"), ("po_dispatch", "vendor_name"))),
         ("po_status", "PO Status", (("purchase_orders", "po_status"),)),
-        ("print_for_payment", "Print for payment (Y/N)", (("purchase_orders", "print_for_payment"),)),
+        ("due_status", "Due Status", (("purchase_orders", "due_status"),)),
         ("payment_status", "Payment Status", (("purchase_orders", "payment_status"),)),
-        ("po_number", "PO Number", (("purchase_orders", "po_number"),)),
-        ("invoice_no", "Invoice No.", (("purchase_orders", "invoice_no"),)),
-    ],
-}
+        ("print_for_payment", "Print for payment (Y/N)", (("purchase_orders", "print_for_payment"),)),
+        ("asset_car_form_status", "Asset Car Form Status", (("po_dispatch", "asset_car_form_status"),)),
+        ("logistics_car_form_status", "Logistics Car Form Status", (("po_dispatch", "logistics_car_form_status"),)),
+        ("source_sheet", "Source Sheet", (("purchase_orders", "source_sheet"),)),
+    ],}
 
 FILTERS_BY_REPORT_DATASET = {
     "Sales Opportunities": FILTERS_BY_PAGE["Opportunity Pipeline"],
     "Sales Activities": FILTERS_BY_PAGE["Sales Activities"],
     "Sales Targets": FILTERS_BY_PAGE["Sales Targets"],
     "Purchase Order Register": FILTERS_BY_PAGE["Purchase Orders"],
+    "PO and Dispatch Report": FILTERS_BY_PAGE["Purchase Orders"],
 }
 
 
@@ -269,7 +280,7 @@ def filter_frames(frames, specs, selections):
     return filtered
 
 
-def render_filter_toolbar(context, frames, specs, current_date_range, default_start, today):
+def render_filter_toolbar(context, frames, specs, current_date_range, default_start, today, include_date=True):
     """Render date and CRM dropdown filters with Apply and Reset actions."""
     state_key = f"active_report_filters_{context}"
     reset_pending_key = f"reset_report_filters_{context}"
@@ -296,9 +307,15 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
             '<div class="report-filter-heading">SALES CRM FILTERS</div>',
             unsafe_allow_html=True,
         )
-        st.caption("Set the reporting period and CRM dimensions, then select View Report.")
+        st.caption(
+            "Set the available PO fields, then select View Report."
+            if not include_date
+            else "Set the reporting period and CRM dimensions, then select View Report."
+        )
         with st.form(f"report_filter_form_{context}"):
-            controls = [("date", None, None, None)]
+            controls = []
+            if include_date:
+                controls.append(("date", None, None, None))
             controls.extend(
                 ("select", key, label, targets)
                 for key, label, targets in specs
@@ -345,14 +362,15 @@ def render_filter_toolbar(context, frames, specs, current_date_range, default_st
                 )
 
     if view_clicked:
-        if isinstance(date_range_value, (tuple, list)) and len(date_range_value) == 2:
-            new_range = tuple(date_range_value)
-        else:
-            new_range = (date_range_value, date_range_value)
-        if new_range[0] > new_range[1]:
-            st.error("Start date must be on or before end date.")
-            return active_filters
-        st.session_state["report_date_range"] = new_range
+        if include_date:
+            if isinstance(date_range_value, (tuple, list)) and len(date_range_value) == 2:
+                new_range = tuple(date_range_value)
+            else:
+                new_range = (date_range_value, date_range_value)
+            if new_range[0] > new_range[1]:
+                st.error("Start date must be on or before end date.")
+                return active_filters
+            st.session_state["report_date_range"] = new_range
         st.session_state[state_key] = selected_values
         st.rerun()
 
@@ -543,17 +561,14 @@ with get_session() as session:
             Target.period_end >= start_date,
         )
     ).all()
-    purchase_order_records = session.scalars(
-        select(PurchaseOrder).where(
-            PurchaseOrder.po_date >= start_date,
-            PurchaseOrder.po_date <= end_date,
-        )
-    ).all()
+    purchase_order_records = session.scalars(select(PurchaseOrder)).all()
+    purchase_order_dispatch_records = session.scalars(select(PurchaseOrderDispatch)).all()
 
     sales_df, activities_df, targets_df = sales_frames_from_records(
         sales, activities, targets
     )
     purchase_orders_df = purchase_orders_to_frame(purchase_order_records)
+    po_dispatch_df = purchase_order_dispatch_to_frame(purchase_order_dispatch_records)
 
     render_html_fragment(
         "page_context.html",
@@ -567,7 +582,10 @@ with get_session() as session:
     if page == "Reports":
         report_export_kind = st.selectbox(
             "Select Report",
-            ["Sales Opportunities", "Sales Activities", "Sales Targets", "Purchase Order Register"],
+            [
+                "Sales Opportunities", "Sales Activities", "Sales Targets",
+                "Purchase Order Register", "PO and Dispatch Report",
+            ],
             key="report_export_dataset",
         )
 
@@ -576,6 +594,7 @@ with get_session() as session:
         "activities": activities_df,
         "targets": targets_df,
         "purchase_orders": purchase_orders_df,
+        "po_dispatch": po_dispatch_df,
     }
 
     if page != "Data Management":
@@ -593,22 +612,36 @@ with get_session() as session:
             (start_date, end_date),
             default_start,
             today,
+            include_date=not (
+                page == "Purchase Orders"
+                or (
+                    page == "Reports"
+                    and report_export_kind in {"Purchase Order Register", "PO and Dispatch Report"}
+                )
+            ),
         )
         filtered_frames = filter_frames(raw_frames, filter_specs, active_filters)
         sales_df = filtered_frames["sales"]
         activities_df = filtered_frames["activities"]
         targets_df = filtered_frames["targets"]
         purchase_orders_df = filtered_frames["purchase_orders"]
+        po_dispatch_df = filtered_frames["po_dispatch"]
 
         if page == "Reports":
-            report_sheets = {
-                report_export_kind: {
-                    "Sales Opportunities": sales_df,
-                    "Sales Activities": activities_df,
-                    "Sales Targets": targets_df,
-                    "Purchase Order Register": purchase_orders_df,
-                }[report_export_kind]
-            }
+            if report_export_kind == "PO and Dispatch Report":
+                report_sheets = {
+                    "Purchase Orders": purchase_orders_df,
+                    "Asset Dispatch": po_dispatch_df,
+                }
+            else:
+                report_sheets = {
+                    report_export_kind: {
+                        "Sales Opportunities": sales_df,
+                        "Sales Activities": activities_df,
+                        "Sales Targets": targets_df,
+                        "Purchase Order Register": purchase_orders_df,
+                    }[report_export_kind]
+                }
         else:
             report_sheets = {
                 "Sales Overview": {
@@ -621,7 +654,10 @@ with get_session() as session:
                 "Sales Performance": {"Sales Performance": sales_df},
                 "Sales Activities": {"Sales Activities": activities_df},
                 "Sales Targets": {"Sales Targets": targets_df},
-                "Purchase Orders": {"Purchase Order Register": purchase_orders_df},
+                "Purchase Orders": {
+                    "Purchase Orders": purchase_orders_df,
+                    "Asset Dispatch": po_dispatch_df,
+                },
             }.get(page, {})
 
         excel_data = build_excel_workbook(report_sheets) if report_sheets else None
@@ -641,7 +677,8 @@ with get_session() as session:
         st.caption(
             f"Filtered records · Opportunities {len(sales_df):,} · "
             f"Activities {len(activities_df):,} · Targets {len(targets_df):,} · "
-            f"Purchase orders {len(purchase_orders_df):,}"
+            f"Purchase orders {len(purchase_orders_df):,} · "
+            f"Asset dispatch rows {len(po_dispatch_df):,}"
         )
     else:
         st.info(
@@ -650,48 +687,129 @@ with get_session() as session:
         )
 
     if page == "Purchase Orders":
-        st.subheader("Purchase Order Register")
+        st.subheader("Purchase Order & Dispatch Register")
         st.caption(
-            "Upload and maintain purchase orders, invoice details and payment status. "
-            "Repeated PO numbers are allowed for orders with multiple element or line-item rows."
+            "Upload your PO workbook once. The app reads the Purchase Order, CPM and "
+            "Assets PO dispatch Details sheets, then lets you retrieve a report by PO Number."
         )
 
         uploaded_po_file = st.file_uploader(
-            "Upload Purchase Order File (CSV or XLSX)",
+            "Upload Purchase Order / Cost Sheet Workbook (CSV or XLSX)",
             type=["csv", "xlsx"],
             key="purchase_order_file",
         )
         if uploaded_po_file is not None:
             try:
-                raw_po = read_upload(uploaded_po_file)
-                normalized_po = normalize_purchase_order_columns(raw_po)
-                clean_po, po_errors = validate_purchase_order_frame(normalized_po)
-                st.markdown("**File preview**")
-                preview_columns = [column for column in PO_COLUMNS if column in clean_po.columns]
-                preview = clean_po[preview_columns].head(15).rename(columns=PO_LABELS)
-                st.dataframe(preview, use_container_width=True, hide_index=True)
-
-                if po_errors:
-                    st.error("The file has validation issues:")
-                    for error in po_errors:
-                        st.write("• " + error)
-                else:
-                    st.success(f"{len(clean_po):,} purchase order rows are ready to import.")
-                    st.warning(
-                        "Import adds these rows to the register. Review the preview first; "
-                        "re-importing the same file will add the rows again."
+                source = read_purchase_order_workbook(uploaded_po_file)
+                normalized_po_frames = []
+                po_validation_errors = []
+                source_counts = []
+                for source_sheet, source_frame in source["po_sheets"]:
+                    normalized_po = normalize_purchase_order_columns(
+                        source_frame, source_sheet=source_sheet
                     )
-                    if st.button("Import Purchase Orders", type="primary", key="import_purchase_orders"):
+                    if "po_number" in normalized_po.columns:
+                        normalized_po = normalized_po.loc[
+                            normalized_po.po_number.astype(str).str.strip().ne("")
+                        ].copy()
+                    clean_po, errors = validate_purchase_order_frame(normalized_po)
+                    if errors:
+                        po_validation_errors.extend(
+                            [f"{source_sheet}: {error}" for error in errors]
+                        )
+                    else:
+                        normalized_po_frames.append(clean_po)
+                        source_counts.append((source_sheet, len(clean_po)))
+
+                clean_dispatch = pd.DataFrame(columns=DISPATCH_COLUMNS)
+                if source["dispatch_sheet"] is not None:
+                    dispatch_sheet, dispatch_raw = source["dispatch_sheet"]
+                    normalized_dispatch = normalize_dispatch_columns(dispatch_raw)
+                    if "po_number" in normalized_dispatch.columns:
+                        normalized_dispatch = normalized_dispatch.loc[
+                            normalized_dispatch.po_number.astype(str).str.strip().ne("")
+                        ].copy()
+                    clean_dispatch, dispatch_errors = validate_dispatch_frame(
+                        normalized_dispatch
+                    )
+                    po_validation_errors.extend(
+                        [f"{dispatch_sheet}: {error}" for error in dispatch_errors]
+                    )
+
+                total_po_rows = sum(len(frame) for frame in normalized_po_frames)
+                total_dispatch_rows = len(clean_dispatch)
+                st.markdown("**Workbook import preview**")
+                preview_metrics = st.columns(3)
+                preview_metrics[0].metric("PO / CPM rows", f"{total_po_rows:,}")
+                preview_metrics[1].metric("Asset dispatch rows", f"{total_dispatch_rows:,}")
+                preview_metrics[2].metric(
+                    "Ignored sheets", f"{len(source['ignored_sheets']):,}"
+                )
+
+                for source_sheet, count in source_counts:
+                    st.caption(f"{source_sheet}: {count:,} PO rows")
+                if source["ignored_sheets"]:
+                    st.caption(
+                        "Other sheets not used for PO lookup: "
+                        + ", ".join(source["ignored_sheets"])
+                    )
+
+                for frame in normalized_po_frames:
+                    preview_columns = [column for column in PO_COLUMNS if column in frame.columns]
+                    st.dataframe(
+                        frame[preview_columns].head(8).rename(columns=PO_LABELS),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+                if not clean_dispatch.empty:
+                    dispatch_preview = clean_dispatch[DISPATCH_COLUMNS].head(8).rename(
+                        columns=DISPATCH_LABELS
+                    )
+                    st.caption("Asset dispatch preview")
+                    st.dataframe(
+                        dispatch_preview,
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+
+                if po_validation_errors:
+                    st.error("Correct these workbook validation issues before importing:")
+                    for error in po_validation_errors:
+                        st.write("• " + error)
+                elif total_po_rows == 0 and total_dispatch_rows == 0:
+                    st.error("No PO or asset dispatch rows with a PO Number were found.")
+                else:
+                    st.success(
+                        f"Ready to import {total_po_rows:,} PO rows and "
+                        f"{total_dispatch_rows:,} asset dispatch rows."
+                    )
+                    st.warning(
+                        "Import appends rows. Re-uploading the same workbook will create "
+                        "duplicates; do not import the same file twice."
+                    )
+                    if st.button(
+                        "Import PO & Dispatch Records",
+                        type="primary",
+                        key="import_purchase_orders",
+                    ):
                         try:
-                            imported_count = create_purchase_orders(session, clean_po)
+                            imported_po = 0
+                            for frame in normalized_po_frames:
+                                imported_po += create_purchase_orders(session, frame)
+                            imported_dispatch = create_purchase_order_dispatch_records(
+                                session, clean_dispatch
+                            )
                             session.commit()
-                            st.success(f"Imported {imported_count:,} purchase order rows.")
+                            st.success(
+                                f"Imported {imported_po:,} PO rows and "
+                                f"{imported_dispatch:,} asset dispatch rows."
+                            )
                             st.rerun()
                         except Exception as exc:
                             session.rollback()
                             st.error(f"Purchase order import failed: {exc}")
             except Exception as exc:
-                st.error(f"Could not read the purchase order file: {exc}")
+                st.error(f"Could not read the purchase order workbook: {exc}")
 
         template = purchase_order_template()
         template_xlsx = build_excel_workbook({"Purchase Orders": template})
@@ -713,60 +831,180 @@ with get_session() as session:
                 use_container_width=True,
             )
 
-        if not purchase_orders_df.empty:
-            po_view = purchase_orders_df.copy()
-            po_count = po_view.po_number.nunique()
-            po_total = float(po_view.total_amount_with_gst.sum())
-            invoice_total = float(po_view.invoice_amount.sum())
-            unpaid = ~po_view.payment_status.astype(str).str.strip().str.casefold().isin(
-                {"paid", "completed", "settled"}
+        st.subheader("Find a Purchase Order")
+        with st.form("purchase_order_lookup_form"):
+            lookup_columns = st.columns([5, 1])
+            lookup_input = lookup_columns[0].text_input(
+                "Enter PO Number or Logistics Vendor PO Number",
+                placeholder="Example: 4800014763 or 4300000826",
+                key="purchase_order_lookup_input",
             )
-            overdue = (
-                po_view.due_date.notna()
-                & (po_view.due_date < today)
-                & unpaid
+            find_po_clicked = lookup_columns[1].form_submit_button(
+                "Find PO", type="primary", use_container_width=True
+            )
+        if find_po_clicked:
+            st.session_state["active_po_lookup"] = lookup_input.strip()
+        lookup_number = str(st.session_state.get("active_po_lookup", "")).strip()
+
+        if not purchase_orders_df.empty or not po_dispatch_df.empty:
+            po_view = purchase_orders_df.copy()
+            dispatch_view = po_dispatch_df.copy()
+
+            if lookup_number:
+                lookup_key = lookup_number.casefold()
+                po_match = po_view.po_number.astype(str).str.strip().str.casefold().eq(
+                    lookup_key
+                ) if not po_view.empty else pd.Series(dtype=bool)
+                dispatch_po_match = (
+                    dispatch_view.po_number.astype(str).str.strip().str.casefold().eq(lookup_key)
+                    if not dispatch_view.empty else pd.Series(dtype=bool)
+                )
+                dispatch_logistics_match = (
+                    dispatch_view.logistics_po_number.astype(str).str.strip().str.casefold().eq(
+                        lookup_key
+                    )
+                    if not dispatch_view.empty else pd.Series(dtype=bool)
+                )
+                dispatch_match = dispatch_po_match | dispatch_logistics_match
+                matched_dispatch = dispatch_view.loc[dispatch_match].copy()
+
+                # When the query is a logistics PO number, show its related asset PO
+                # and look up any PO-register row with that original asset PO number.
+                related_po_numbers = set(
+                    matched_dispatch.po_number.astype(str).str.strip().tolist()
+                ) if not matched_dispatch.empty else set()
+                related_po_match = (
+                    po_view.po_number.astype(str).str.strip().isin(related_po_numbers)
+                    if related_po_numbers and not po_view.empty
+                    else pd.Series(False, index=po_view.index)
+                )
+                matched_po = po_view.loc[po_match | related_po_match].copy()
+
+                st.markdown(f"**PO lookup: {lookup_number}**")
+                if matched_po.empty and matched_dispatch.empty:
+                    st.warning(
+                        "No matching PO Number was found in the Purchase Order, CPM or "
+                        "Assets PO dispatch Details sheets."
+                    )
+                else:
+                    summary_cols = st.columns(4)
+                    summary_cols[0].metric("PO Register Rows", f"{len(matched_po):,}")
+                    summary_cols[1].metric(
+                        "PO Value (with GST)",
+                        money(float(matched_po.total_amount_with_gst.sum()))
+                        if not matched_po.empty else money(0),
+                    )
+                    summary_cols[2].metric(
+                        "Invoice Amount",
+                        money(float(matched_po.invoice_amount.sum()))
+                        if not matched_po.empty else money(0),
+                    )
+                    summary_cols[3].metric("Dispatch / Store Rows", f"{len(matched_dispatch):,}")
+
+                    if not matched_po.empty:
+                        for label, column in (
+                            ("PO Status", "po_status"),
+                            ("Payment Status", "payment_status"),
+                            ("Due Status", "due_status"),
+                        ):
+                            statuses = sorted({
+                                str(value).strip()
+                                for value in matched_po[column].dropna().tolist()
+                                if str(value).strip()
+                            })
+                            st.write(f"**{label}:** {', '.join(statuses) if statuses else 'Not recorded'}")
+                        st.subheader("Purchase Order / Invoice Details")
+                        matched_po_display = matched_po[PO_COLUMNS].rename(columns=PO_LABELS)
+                        st.dataframe(
+                            matched_po_display,
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                    else:
+                        st.info(
+                            "This number is recorded in the asset dispatch sheet, but no "
+                            "matching parent PO row exists in the Purchase Order or CPM sheets."
+                        )
+
+                    if not matched_dispatch.empty:
+                        st.subheader("Asset & Logistics Dispatch Details")
+                        st.caption(
+                            "Rows are matched by Asset PO Number or Logistics Vendor PO Number."
+                        )
+                        st.dataframe(
+                            matched_dispatch[DISPATCH_COLUMNS].rename(columns=DISPATCH_LABELS),
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                    elif not matched_po.empty:
+                        st.info(
+                            "No asset-dispatch row in the uploaded workbook references this "
+                            "same PO Number or its logistics PO number."
+                        )
+
+            else:
+                st.caption(
+                    "Enter a PO Number above to retrieve its PO status, payment status, "
+                    "invoice rows and any matching asset/logistics dispatch details."
+                )
+
+            # Register summary and PO-wise status grid.
+            po_count = po_view.po_number.nunique() if not po_view.empty else 0
+            po_total = (
+                float(po_view.total_amount_with_gst.sum()) if not po_view.empty else 0.0
+            )
+            invoice_total = float(po_view.invoice_amount.sum()) if not po_view.empty else 0.0
+            payment_due_count = (
+                int(po_view.due_status.astype(str).str.casefold().eq("payment due").sum())
+                if not po_view.empty else 0
             )
             k1, k2, k3, k4 = st.columns(4)
             k1.metric("Purchase Orders", f"{po_count:,}")
             k2.metric("PO Value (with GST)", money(po_total))
             k3.metric("Invoice Amount", money(invoice_total))
-            k4.metric("Overdue Payments", f"{int(overdue.sum()):,}")
+            k4.metric("Marked Payment Due", f"{payment_due_count:,}")
 
-            search_text = st.text_input(
-                "Search PO Number, Vendor or Invoice",
-                key="purchase_order_search",
-                placeholder="Enter PO number, vendor name or invoice number",
-            )
-            if search_text.strip():
-                needle = search_text.strip().casefold()
-                searchable = (
-                    po_view.po_number.astype(str).str.casefold().str.contains(needle, na=False)
-                    | po_view.vendor_name.astype(str).str.casefold().str.contains(needle, na=False)
-                    | po_view.invoice_no.astype(str).str.casefold().str.contains(needle, na=False)
+            if not po_view.empty:
+                status_summary = (
+                    po_view.groupby("po_number", as_index=False)
+                    .agg(
+                        vendor=("vendor_name", "first"),
+                        po_date=("po_date", "first"),
+                        po_status=("po_status", lambda x: ", ".join(sorted({str(v) for v in x if str(v).strip()}))),
+                        payment_status=("payment_status", lambda x: ", ".join(sorted({str(v) for v in x if str(v).strip()}))),
+                        due_status=("due_status", lambda x: ", ".join(sorted({str(v) for v in x if str(v).strip()}))),
+                        total_value=("total_amount_with_gst", "sum"),
+                        invoice_amount=("invoice_amount", "sum"),
+                        invoice_rows=("invoice_no", "count"),
+                        source_sheets=("source_sheet", lambda x: ", ".join(sorted({str(v) for v in x if str(v).strip()}))),
+                    )
+                    .sort_values("po_date", ascending=False)
                 )
-                po_view = po_view.loc[searchable]
+                st.subheader("PO-wise Status Register")
+                st.dataframe(status_summary, use_container_width=True, hide_index=True)
 
-            display_columns = [column for column in PO_COLUMNS if column in po_view.columns]
-            display_frame = po_view[display_columns].rename(columns=PO_LABELS)
-            if "PO Date" in display_frame.columns:
-                display_frame = display_frame.sort_values("PO Date", ascending=False)
-            st.subheader("Purchase Order Records")
-            st.dataframe(
-                display_frame,
-                use_container_width=True,
-                hide_index=True,
-                height=520,
-            )
+            if not dispatch_view.empty:
+                st.subheader("Asset Dispatch Register")
+                st.dataframe(
+                    dispatch_view[DISPATCH_COLUMNS].rename(columns=DISPATCH_LABELS),
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+            filtered_export = build_excel_workbook({
+                "Purchase Orders": po_view[PO_COLUMNS] if not po_view.empty else pd.DataFrame(columns=PO_COLUMNS),
+                "Asset Dispatch": dispatch_view[DISPATCH_COLUMNS] if not dispatch_view.empty else pd.DataFrame(columns=DISPATCH_COLUMNS),
+            })
             st.download_button(
-                "Download Filtered PO CSV",
-                display_frame.to_csv(index=False).encode("utf-8"),
-                file_name=f"purchase_orders_{start_date}_{end_date}.csv",
-                mime="text/csv",
+                "Download PO & Dispatch Report (Excel)",
+                filtered_export,
+                file_name="purchase_order_dispatch_report.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
         else:
             st.info(
-                "No purchase order records found for the selected PO Date range. "
-                "Upload a CSV/XLSX file above or widen the reporting period."
+                "No purchase order records have been imported yet. Upload the full PO / "
+                "cost sheet workbook above to populate the register."
             )
 
     elif page == "Sales Overview":
@@ -1151,9 +1389,14 @@ with get_session() as session:
             "Sales Opportunities": sales_df,
             "Sales Activities": activities_df,
             "Sales Targets": targets_df,
+            "Purchase Order Register": purchase_orders_df,
+            "PO and Dispatch Report": purchase_orders_df,
         }
         selected_report = report_frames[report_export_kind]
         st.dataframe(selected_report, use_container_width=True, hide_index=True)
+        if report_export_kind == "PO and Dispatch Report":
+            st.subheader("Related Asset Dispatch Rows")
+            st.dataframe(po_dispatch_df, use_container_width=True, hide_index=True)
         st.download_button(
             "Download CSV",
             selected_report.to_csv(index=False).encode("utf-8"),
