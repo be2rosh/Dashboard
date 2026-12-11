@@ -65,6 +65,84 @@ class PurchaseOrder(Base):
     remarks: Mapped[str] = mapped_column(Text, default="")
     due_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
     payment_status: Mapped[str] = mapped_column(String(80), default="")
+    due_status: Mapped[str] = mapped_column(String(80), default="")
+    due_days: Mapped[float | None] = mapped_column(Float, nullable=True)
+    payment_status_detail: Mapped[str] = mapped_column(String(80), default="")
+    source_sheet: Mapped[str] = mapped_column(String(120), default="Manual Upload")
+
+
+class PurchaseOrderDispatch(Base):
+    """Asset/logistics dispatch rows indexed by their original and logistics PO numbers."""
+    __tablename__ = "purchase_order_dispatch"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    month: Mapped[str] = mapped_column(String(40), default="")
+    asset_code: Mapped[str] = mapped_column(String(80), default="")
+    po_number: Mapped[str] = mapped_column(String(120), index=True)
+    po_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    po_value: Mapped[float] = mapped_column(Float, default=0)
+    vendor_code: Mapped[str] = mapped_column(String(80), default="")
+    vendor_name: Mapped[str] = mapped_column(String(240), default="")
+    invoice_no: Mapped[str] = mapped_column(String(120), default="")
+    invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    invoice_amount: Mapped[float] = mapped_column(Float, default=0)
+    asset_car_form_status: Mapped[str] = mapped_column(String(80), default="")
+    logistics_vendor_code: Mapped[str] = mapped_column(String(80), default="")
+    logistics_vendor: Mapped[str] = mapped_column(String(240), default="")
+    logistics_po_number: Mapped[str] = mapped_column(String(120), index=True, default="")
+    logistics_po_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    logistics_po_value: Mapped[float] = mapped_column(Float, default=0)
+    logistics_invoice_no: Mapped[str] = mapped_column(String(120), default="")
+    logistics_invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    logistics_invoice_amount: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    logistics_car_form_status: Mapped[str] = mapped_column(String(80), default="")
+    asset_name: Mapped[str] = mapped_column(Text, default="")
+    store_name: Mapped[str] = mapped_column(String(240), default="")
+    state: Mapped[str] = mapped_column(String(120), default="")
+    store_address: Mapped[str] = mapped_column(Text, default="")
+
+
+
+
+
+    payment_status: Mapped[str] = mapped_column(String(80), default="")
+    due_status: Mapped[str] = mapped_column(String(80), default="")
+    due_days: Mapped[float | None] = mapped_column(Float, nullable=True)
+    payment_status_detail: Mapped[str] = mapped_column(String(80), default="")
+    source_sheet: Mapped[str] = mapped_column(String(120), default="Manual Upload")
+
+
+class PurchaseOrderDispatch(Base):
+    """Asset/logistics dispatch rows indexed by their original and logistics PO numbers."""
+    __tablename__ = "purchase_order_dispatch"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    month: Mapped[str] = mapped_column(String(40), default="")
+    asset_code: Mapped[str] = mapped_column(String(80), default="")
+    po_number: Mapped[str] = mapped_column(String(120), index=True)
+    po_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    po_value: Mapped[float] = mapped_column(Float, default=0)
+    vendor_code: Mapped[str] = mapped_column(String(80), default="")
+    vendor_name: Mapped[str] = mapped_column(String(240), default="")
+    invoice_no: Mapped[str] = mapped_column(String(120), default="")
+    invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    invoice_amount: Mapped[float] = mapped_column(Float, default=0)
+    asset_car_form_status: Mapped[str] = mapped_column(String(80), default="")
+    logistics_vendor_code: Mapped[str] = mapped_column(String(80), default="")
+    logistics_vendor: Mapped[str] = mapped_column(String(240), default="")
+    logistics_po_number: Mapped[str] = mapped_column(String(120), index=True, default="")
+    logistics_po_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    logistics_po_value: Mapped[float] = mapped_column(Float, default=0)
+    logistics_invoice_no: Mapped[str] = mapped_column(String(120), default="")
+    logistics_invoice_date: Mapped[date_type | None] = mapped_column(Date, nullable=True)
+    logistics_invoice_amount: Mapped[float] = mapped_column(Float, default=0)
+    qty: Mapped[float] = mapped_column(Float, default=0)
+    logistics_car_form_status: Mapped[str] = mapped_column(String(80), default="")
+    asset_name: Mapped[str] = mapped_column(Text, default="")
+    store_name: Mapped[str] = mapped_column(String(240), default="")
+    state: Mapped[str] = mapped_column(String(120), default="")
+    store_address: Mapped[str] = mapped_column(Text, default="")
 
 
 class Lead(Base):
@@ -174,10 +252,32 @@ def ensure_sales_crm_columns(bind):
             )
 
 
+def ensure_purchase_order_columns(bind):
+    """Add reporting fields to an existing purchase order table without dropping data."""
+    if "purchase_orders" not in inspect(bind).get_table_names():
+        return
+
+    existing = {column["name"] for column in inspect(bind).get_columns("purchase_orders")}
+    definitions = {
+        "due_status": "VARCHAR(80) NOT NULL DEFAULT ''",
+        "due_days": "FLOAT",
+        "payment_status_detail": "VARCHAR(80) NOT NULL DEFAULT ''",
+        "source_sheet": "VARCHAR(120) NOT NULL DEFAULT 'Manual Upload'",
+    }
+    missing = [(name, sql) for name, sql in definitions.items() if name not in existing]
+    if not missing:
+        return
+
+    with bind.begin() as connection:
+        for name, sql in missing:
+            connection.execute(text(f'ALTER TABLE purchase_orders ADD COLUMN "{name}" {sql}'))
+
+
 def init_db():
-    """Create missing tables and add backward-compatible CRM dimension columns."""
+    """Create missing tables and add backward-compatible sales/PO reporting columns."""
     Base.metadata.create_all(engine)
     ensure_sales_crm_columns(engine)
+    ensure_purchase_order_columns(engine)
 
 
 @contextmanager
