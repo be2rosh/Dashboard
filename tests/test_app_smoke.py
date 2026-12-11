@@ -34,6 +34,9 @@ def test_dashboard_starts_and_renders_for_admin(tmp_path, monkeypatch):
         app.session_state["authenticated"] = True
         app.session_state["user"] = {"username": "be2rosh", "name": "Admin"}
         assert (project_root / "assets" / "style.css").is_file()
+        assert (project_root / "assets" / "login_header.html").is_file()
+        assert (project_root / "assets" / "sidebar_brand.html").is_file()
+        assert (project_root / "assets" / "page_context.html").is_file()
         app.run()
 
         assert not app.exception, "\n".join(str(error.value) for error in app.exception)
