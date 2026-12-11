@@ -10,7 +10,7 @@ from utils.auth import DEFAULT_ITERATIONS, hash_password  # noqa: E402
 
 
 def main():
-    username = input("Admin username [Admin]: ").strip() or "Admin"
+    username = input("Admin username [be2rosh]: ").strip() or "be2rosh"
     password = getpass.getpass("Admin password (input hidden): ")
     confirmation = getpass.getpass("Confirm password: ")
     if not password or password != confirmation:
